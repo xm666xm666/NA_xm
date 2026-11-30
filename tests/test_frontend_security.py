@@ -69,6 +69,43 @@ def test_postmessage_never_uses_a_wildcard_target_origin() -> None:
     assert not offenders
 
 
+def test_platform_editor_login_redirect_closes_instead_of_nesting_workspace() -> None:
+    script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const messages = [];
+let prevented = false;
+const event = {
+  preventDefault() { prevented = true; },
+  stopImmediatePropagation() {},
+};
+const context = {
+  URLSearchParams,
+  window: {
+    location: { pathname: "/login", origin: "https://na.example.com" },
+    parent: { postMessage(message, origin) { messages.push({ message, origin }); } },
+    addEventListener(name, callback) {
+      if (name === "DOMContentLoaded") callback(event);
+    },
+  },
+};
+context.window.window = context.window;
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
+if (!prevented || messages.length !== 2) throw new Error("Login redirect was not contained");
+for (const { message, origin } of messages) {
+  if (message.type !== "na-platform-edit-auth-expired") throw new Error("Unexpected message type");
+  if (origin !== "https://na.example.com") throw new Error("Unexpected target origin");
+}
+"""
+    subprocess.run(
+        [_node(), "-e", script, str(PROJECT_ROOT / "static/platform-edit/platform-edit-compat.js")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_every_window_message_listener_has_an_origin_guard() -> None:
     listener_pattern = re.compile(r"(?:window|global)\.addEventListener\(\s*['\"]message['\"]")
     origin_pattern = re.compile(r"\w+\.origin\s*!==\s*(?:window\.|global\.)?location\.origin")

@@ -3462,6 +3462,7 @@ batch 与 agent 共用包名 `lib`。首页加载 LLM 预设会切到 agent。�
 - [x] **全量同步渠道 Base URL 到备注**（预览 / 确认；Azure 只取 `AZURE_OPENAI_ENDPOINT`；已有备注换行追加；255 字符超限按渠道报错）
 - [x] **智能提取「更新」模式**（先点更新再提取；火山自动升级示例；`for_update`）
 - [x] **NA信息 New API 管理端**（test / uat / prod NA渠道与 NA令牌；分页、悬浮复制、结构化编辑、测试/启停/删除；批量配置行转换与一键填入；New API v1.0.3 令牌 RSA 响应加密回退和自然月 Token 额度；测试失败回传上游错误；凭据仅服务端读取）
+- [x] **NA信息编辑会话失效保护**（编辑器接口返回 401 时关闭右侧弹层并提示重新登录，不再把登录页或工作台嵌套进弹层）
 - [x] **NA信息性能参数与上游用户管理**（独立上游看板；用户 ID / 用户名实时搜索、分组筛选 / 100 条分页；创建普通用户、编辑资料 / 密码 / 分组 / 额度、启停、提升、降级、注销、Passkey / 2FA 重置；参数白名单、敏感字段过滤、写操作审计与二次确认）
 - [x] **完整网站账户与 RBAC**（自适应登录 / 注册 / 恢复验证码重置；超管、管理员、用户三角色；权限申请顶部红点；超管用户管理；Argon2id、Redis 会话、CSRF、审计）
 - [x] **PostgreSQL 18 + Redis 8 容器化部署**（Docker / Podman Rocky Linux 8/9 兼容；Alembic；Kubernetes StatefulSet / Deployment / Ingress 模板）

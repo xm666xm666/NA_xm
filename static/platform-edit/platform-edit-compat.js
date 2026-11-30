@@ -2,6 +2,20 @@
   const params = new URLSearchParams(window.location.search);
   const env = params.get("env") || "";
   const kind = params.get("kind") || "channels";
+  const handleAuthExpired = (event) => {
+    if (window.location.pathname !== "/login") return;
+    event?.preventDefault();
+    event?.stopImmediatePropagation();
+    window.parent?.postMessage({
+      type: "na-platform-edit-auth-expired",
+      message: "登录状态已失效，请重新登录后再编辑",
+    }, window.location.origin);
+  };
+  window.addEventListener("DOMContentLoaded", handleAuthExpired, { once: true });
+  if (window.location.pathname === "/login") {
+    handleAuthExpired();
+    return;
+  }
   let tokenQuotaLegacy = kind === "tokens";
   let observer;
   if (kind !== "tokens" || !env) {

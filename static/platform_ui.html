@@ -1927,6 +1927,14 @@
           NAUi.toast(event.data.message || (ok ? "保存成功" : "保存失败"), ok ? "ok" : "err");
           return;
         }
+        if (event.data?.type === "na-platform-edit-auth-expired") {
+          $("upstreamEditorBackdrop").hidden = true;
+          $("upstreamEditorFrame").src = "";
+          state.editingId = null;
+          state.editingRecord = null;
+          NAUi.toast(event.data.message || "登录状态已失效，请重新登录后再编辑", "err");
+          return;
+        }
         if (event.data?.type !== "na-platform-edit-close") return;
         $("upstreamEditorBackdrop").hidden = true;
         $("upstreamEditorFrame").src = "";
