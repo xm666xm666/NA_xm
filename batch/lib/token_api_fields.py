@@ -48,7 +48,7 @@ def extract_model_limit(body: dict[str, Any]) -> str:
 
 
 def apply_monthly_token_quota(body: dict[str, Any], tokens: int | None) -> dict[str, Any]:
-    """把批量配置第 4 列写入 v1.0.3 的自然月 Token 限制。"""
+    """写入自然月 Token 限制；None 仅关闭开关并保留有效配置。"""
     payload = dict(body)
     payload.update(
         {
@@ -56,10 +56,15 @@ def apply_monthly_token_quota(body: dict[str, Any], tokens: int | None) -> dict[
             "unlimited_quota": True,
             "remain_quota": 0,
             "input_token_limit_enabled": tokens is not None,
-            "input_token_period": "month" if tokens is not None else "",
-            "input_token_limit_k": str(tokens // 1000) if tokens is not None else "",
         }
     )
+    if tokens is not None:
+        payload["input_token_period"] = "month"
+        payload["input_token_limit_k"] = str(tokens // 1000)
+    else:
+        payload["input_token_period"] = str(body.get("input_token_period") or "")
+        if not str(payload.get("input_token_limit_k") or "").strip():
+            payload.pop("input_token_limit_k", None)
     return payload
 
 

@@ -138,6 +138,25 @@ def test_token_unlimited_payload_disables_amount_and_token_limits():
     assert client.update_token.call_args.kwargs["preserve_token_model_rate_limits"] is True
 
 
+def test_token_unlimited_preserves_token_limit_fields_for_upstream_validation():
+    client = MagicMock()
+    client.get_token.return_value = {
+        "id": 5,
+        "name": "token-a",
+        "input_token_limit_enabled": True,
+        "input_token_period": "month",
+        "input_token_limit_k": "500",
+    }
+    client.prepare_token_payload_for_gateway.side_effect = lambda payload: payload
+
+    server.BATCH["platform_set_token_unlimited"](client, 5)
+
+    body = client.update_token.call_args.args[0]
+    assert body["input_token_limit_enabled"] is False
+    assert body["input_token_period"] == "month"
+    assert body["input_token_limit_k"] == "500"
+
+
 @pytest.mark.parametrize(
     ("kind", "method_name", "audit_action"),
     [
