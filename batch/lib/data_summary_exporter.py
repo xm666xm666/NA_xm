@@ -397,7 +397,7 @@ def save_workbook_data(
     def rows_with_batch_config(rows: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
         return [dict(row, **{BATCH_CONFIG_HEADER: batch_line_for_row(row, kind)}) for row in rows]
 
-    for env in ordered_summary_envs(ENVS, channel_env_rows, token_env_rows):
+    for env in ordered_summary_envs(channel_env_rows, token_env_rows):
         channel_rows = channel_env_rows.get(env, [])
         token_rows = token_env_rows.get(env, [])
         _write_sheet(

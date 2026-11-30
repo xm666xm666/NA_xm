@@ -309,9 +309,63 @@ def test_collect_creates_new_file_not_latest(tmp_path: Path):
     assert old_path.read_bytes() == before_old
     channel_rows, _token_rows = load_workbook_data(new_path)
     assert [row["名称"] for row in channel_rows["uat"]] == ["fresh-uat"]
-    assert channel_rows["test"] == []
-    assert channel_rows["prod"] == []
+    assert set(channel_rows) == {"uat"}
     assert stats.channels_in_sheet["uat"] == 1
+    assert set(stats.channels_in_sheet) == {"uat"}
+
+
+def test_collect_creates_only_selected_environment_sheets(tmp_path: Path):
+    from openpyxl import load_workbook
+    from lib.data_summary import (
+        SHEET_DUP_CHANNELS,
+        SHEET_DUP_TOKENS,
+        SiteConfig,
+        run_data_summary_collect,
+    )
+
+    excel_dir = tmp_path / "excel"
+    excel_dir.mkdir()
+    output_path = excel_dir / "selected.xlsx"
+
+    def fake_fetch(site, *, type_labels, include_keys=False):
+        row = {
+            "名称": f"{site.env}-channel",
+            "分组": "g",
+            "类型": "OpenAI",
+            "状态": "已启用",
+            "模型列表": "m",
+            "模型重定向": "",
+            "base_url": site.base_url,
+            "部署时间": "",
+        }
+        return site.env, [row], [], {"keys_fetched": 0, "keys_failed": 0, "key_warnings": []}
+
+    with patch("lib.data_summary.fetch_site_data", fake_fetch), patch(
+        "lib.data_summary.build_timestamped_path", lambda _root: output_path
+    ):
+        stats, saved = run_data_summary_collect(
+            sites=[
+                SiteConfig(base_url="https://uat.example.com", username="a", password="x", env="uat"),
+                SiteConfig(base_url="https://prod.example.com", username="a", password="x", env="prod"),
+            ],
+            excel_path=output_path,
+        )
+
+    wb = load_workbook(saved)
+    try:
+        assert set(wb.sheetnames) == {
+            "uat-渠道管理",
+            "uat-令牌管理",
+            "prod-渠道管理",
+            "prod-令牌管理",
+            SHEET_DUP_CHANNELS,
+            SHEET_DUP_TOKENS,
+        }
+        assert "test-渠道管理" not in wb.sheetnames
+        assert "test-令牌管理" not in wb.sheetnames
+    finally:
+        wb.close()
+    assert set(stats.channels_in_sheet) == {"uat", "prod"}
 
 
 def test_collect_session_output_path_merges_envs(tmp_path: Path):

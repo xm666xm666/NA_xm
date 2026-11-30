@@ -12,6 +12,7 @@ from typing import Any
 import requests
 
 from .api_client import NewAPIClient, authenticate_client
+from .token_api_fields import apply_monthly_token_quota
 
 _CLIENT_CACHE: dict[str, tuple[NewAPIClient, float]] = {}
 _CLIENT_CACHE_LOCK = threading.Lock()
@@ -305,6 +306,16 @@ def update_token(client: NewAPIClient, token_id: int, record: dict[str, Any]) ->
 def update_token_status(client: NewAPIClient, token_id: int, status: int) -> dict[str, Any]:
     """更新令牌状态：1=启用，2=手动禁用。"""
     return client.update_token_status(int(token_id), status)
+
+
+def set_token_unlimited(client: NewAPIClient, token_id: int) -> dict[str, Any]:
+    record = client.get_token(int(token_id))
+    if not isinstance(record, dict):
+        raise RuntimeError("令牌详情格式异常")
+    payload = dict(record)
+    payload.pop("key", None)
+    payload.pop("token", None)
+    return update_token(client, token_id, apply_monthly_token_quota(payload, None))
 
 
 def delete_token(client: NewAPIClient, token_id: int) -> dict[str, Any]:

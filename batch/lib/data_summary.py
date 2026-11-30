@@ -1252,17 +1252,20 @@ def run_data_summary_collect(
     type_labels = _build_type_label_map()
     root_dir = excel_path.parent.parent
 
-    channel_env_rows: dict[str, list[dict[str, Any]]] = {env: [] for env in ENVS}
-    token_env_rows: dict[str, list[dict[str, Any]]] = {env: [] for env in ENVS}
+    requested_envs = ordered_summary_envs(
+        [detect_env(site.base_url, site.env) for site in sites]
+    )
+    channel_env_rows: dict[str, list[dict[str, Any]]] = {env: [] for env in requested_envs}
+    token_env_rows: dict[str, list[dict[str, Any]]] = {env: [] for env in requested_envs}
     touched_envs: set[str] = set()
-    workbook_envs = list(ENVS)
+    workbook_envs = list(requested_envs)
 
     # 一键采集始终新建 Excel；同一次点击多站时通过 output_path 写入同一新文件
     session_path = output_path if (output_path and output_path.exists()) else None
     if session_path:
         try:
             prev_ch, prev_tk = load_workbook_data(session_path)
-            workbook_envs = ordered_summary_envs(ENVS, prev_ch, prev_tk)
+            workbook_envs = ordered_summary_envs(requested_envs, prev_ch, prev_tk)
             channel_env_rows = {env: [] for env in workbook_envs}
             token_env_rows = {env: [] for env in workbook_envs}
             for env in workbook_envs:
@@ -1338,7 +1341,7 @@ def run_data_summary_collect(
     stats.tokens_skipped_duplicate = 0
     stats.channels_skipped_by_env = _skipped_by_env(channel_env_rows, ch_dup_names)
     stats.tokens_skipped_by_env = _skipped_by_env(token_env_rows, tk_dup_names)
-    summary_envs = ordered_summary_envs(ENVS, channel_env_rows, token_env_rows)
+    summary_envs = ordered_summary_envs(channel_env_rows, token_env_rows)
     stats.channels_in_sheet = {env: len(channel_env_rows.get(env, [])) for env in summary_envs}
     stats.tokens_in_sheet = {env: len(token_env_rows.get(env, [])) for env in summary_envs}
 

@@ -321,6 +321,7 @@ def _load_batch_modules():
             "platform_get_token": platform_info.get_token,
             "platform_update_token": platform_info.update_token,
             "platform_update_token_status": platform_info.update_token_status,
+            "platform_set_token_unlimited": platform_info.set_token_unlimited,
             "platform_delete_channel": platform_info.delete_channel,
             "platform_delete_token": platform_info.delete_token,
         }
@@ -1440,8 +1441,10 @@ def api_platform_batch_action(env: str, kind: str):
     if kind not in {"channels", "tokens"}:
         return jsonify({"success": False, "message": "批量操作仅支持渠道或令牌"}), 400
     action = str(body.get("action") or "").strip().lower()
-    if action not in {"enable", "disable", "delete"}:
-        return jsonify({"success": False, "message": "批量操作仅支持启用、禁用或删除"}), 400
+    if action not in {"enable", "disable", "delete", "unlimited"}:
+        return jsonify({"success": False, "message": "批量操作仅支持启用、禁用、删除或取消额度限制"}), 400
+    if action == "unlimited" and kind != "tokens":
+        return jsonify({"success": False, "message": "取消额度限制仅支持令牌"}), 400
     raw_ids = body.get("ids")
     if not isinstance(raw_ids, list) or not raw_ids:
         return jsonify({"success": False, "message": "请至少选择一条记录"}), 400
@@ -1451,7 +1454,7 @@ def api_platform_batch_action(env: str, kind: str):
 
     resource = "channel" if kind == "channels" else "token"
     label = "渠道" if kind == "channels" else "令牌"
-    action_label = {"enable": "启用", "disable": "禁用", "delete": "删除"}[action]
+    action_label = {"enable": "启用", "disable": "禁用", "delete": "删除", "unlimited": "取消额度限制"}[action]
     try:
         env_key, _site, client = _platform_site_client(env)
         items = []
@@ -1463,6 +1466,17 @@ def api_platform_batch_action(env: str, kind: str):
             failed = len(ids) - succeeded
             if not failed:
                 items = [{"id": item_id, "success": True} for item_id in ids]
+        elif action == "unlimited":
+            succeeded = 0
+            failed = 0
+            for item_id in ids:
+                try:
+                    BATCH["platform_set_token_unlimited"](client, item_id)
+                    succeeded += 1
+                    items.append({"id": item_id, "success": True})
+                except Exception as exc:  # noqa: BLE001
+                    failed += 1
+                    items.append({"id": item_id, "success": False, "message": _user_facing_error(exc)})
         else:
             status = 1 if action == "enable" else 2
             status_key = f"platform_update_{resource}_status"
@@ -1485,14 +1499,21 @@ def api_platform_batch_action(env: str, kind: str):
             "failed": failed,
             "items": items,
         }
-        audit_action = f"platform.{resource}.batch_{'deleted' if action == 'delete' else 'status_updated'}"
+        audit_action = {
+            "delete": f"platform.{resource}.batch_deleted",
+            "unlimited": "platform.token.batch_unlimited",
+        }.get(action, f"platform.{resource}.batch_status_updated")
         IDENTITY.store.audit(
             audit_action,
             resource=f"{env_key}:{resource}:batch",
             outcome="success" if not failed else "partial",
             detail={"env": env_key, "action": action, "ids": ids, "total": len(ids), "succeeded": succeeded, "failed": failed},
         )
-        message = f"批量{action_label}{label}完成：成功 {succeeded} 项"
+        message = (
+            f"批量取消令牌额度限制完成：成功 {succeeded} 项"
+            if action == "unlimited"
+            else f"批量{action_label}{label}完成：成功 {succeeded} 项"
+        )
         if failed:
             message += f"，失败 {failed} 项"
         return jsonify({"success": True, "env": env_key, "data": data, "message": message})

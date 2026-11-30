@@ -596,6 +596,7 @@
         <span class="platform-selection-count" id="selectionCount" role="status">未选择记录</span>
         <button type="button" class="na-btn na-btn-secondary platform-batch-enable" id="batchEnableBtn" disabled>批量启用</button>
         <button type="button" class="na-btn na-btn-secondary platform-batch-disable" id="batchDisableBtn" disabled>批量禁用</button>
+        <button type="button" class="na-btn na-btn-secondary" id="batchUnlimitedBtn" title="取消已勾选令牌的金额及 Token 额度限制" disabled>批量无限额度</button>
         <button type="button" class="na-btn na-btn-secondary platform-batch-delete" id="batchDeleteBtn" disabled>批量删除</button>
         <button type="button" class="na-btn na-btn-secondary platform-batch-test" id="batchTestBtn" disabled>批量测试</button>
       </div>
@@ -970,7 +971,7 @@
       function updateBatchActions() {
         const count = state.selectedIds.size;
         const disabled = state.loading || state.batchBusy || count === 0;
-        ["batchEnableBtn", "batchDisableBtn", "batchDeleteBtn", "batchTestBtn"].forEach((id) => { $(id).disabled = disabled; });
+        ["batchEnableBtn", "batchDisableBtn", "batchUnlimitedBtn", "batchDeleteBtn", "batchTestBtn"].forEach((id) => { $(id).disabled = disabled; });
         $("refreshBtn").disabled = state.loading || state.batchBusy;
         const counter = $("selectionCount");
         counter.textContent = state.batchBusy ? "正在执行批量操作…" : (state.loading ? "正在读取列表…" : (count ? `已选择 ${count} 项` : "未选择记录"));
@@ -1056,6 +1057,7 @@
       function syncResourceView() {
         const usersActive = state.kind === "users";
         $("batchTestBtn").hidden = state.kind !== "channels";
+        $("batchUnlimitedBtn").hidden = state.kind !== "tokens";
         ["resourceFilters", "batchActions", "tableMeta", "resourceTable", "paginationBar"].forEach((id) => {
           $(id).hidden = usersActive;
         });
@@ -1738,9 +1740,10 @@
         const env = state.env;
         const kind = state.kind;
         const resourceLabel = kind === "channels" ? "渠道" : "令牌";
-        const actionLabel = { enable: "启用", disable: "禁用", delete: "删除" }[action];
+        const actionLabel = { enable: "启用", disable: "禁用", delete: "删除", unlimited: "取消额度限制" }[action];
         if (!actionLabel) return;
         if (action === "delete" && !confirm(`确定删除已选中的 ${ids.length} 个${resourceLabel}吗？此操作不可撤销。`)) return;
+        if (action === "unlimited" && !confirm(`确定取消已选中的 ${ids.length} 个令牌的金额及 Token 额度限制吗？`)) return;
         state.batchBusy = true;
         renderTable();
         setMeta(`正在批量${actionLabel} ${ids.length} 个${resourceLabel}…`);
@@ -1896,6 +1899,7 @@
       });
       $("batchEnableBtn").addEventListener("click", () => runBatchAction("enable"));
       $("batchDisableBtn").addEventListener("click", () => runBatchAction("disable"));
+      $("batchUnlimitedBtn").addEventListener("click", () => runBatchAction("unlimited"));
       $("batchDeleteBtn").addEventListener("click", () => runBatchAction("delete"));
       $("batchTestBtn").addEventListener("click", runBatchTest);
       $("siteConfigBtn").addEventListener("click", openSiteConfig);

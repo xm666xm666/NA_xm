@@ -106,6 +106,38 @@ def test_token_batch_disable_uses_one_authenticated_client(platform_client, monk
     assert audit.call_args.kwargs["outcome"] == "success"
 
 
+def test_token_batch_unlimited_updates_each_selected_token(platform_client, monkeypatch):
+    client, audit = platform_client
+    set_unlimited = MagicMock(side_effect=[{}, RuntimeError("上游拒绝操作")])
+    monkeypatch.setitem(server.BATCH, "platform_set_token_unlimited", set_unlimited)
+
+    status, payload = _invoke("tokens", {"action": "unlimited", "ids": [5, 6, 5]})
+
+    assert status == 200
+    assert payload["data"]["total"] == 2
+    assert payload["data"]["succeeded"] == 1
+    assert payload["data"]["failed"] == 1
+    assert set_unlimited.call_args_list == [call(client, 5), call(client, 6)]
+    assert audit.call_args.args[0] == "platform.token.batch_unlimited"
+    assert audit.call_args.kwargs["outcome"] == "partial"
+
+
+def test_token_unlimited_payload_disables_amount_and_token_limits():
+    client = MagicMock()
+    client.get_token.return_value = {"id": 5, "name": "token-a", "key": "secret"}
+    client.prepare_token_payload_for_gateway.side_effect = lambda payload: payload
+
+    server.BATCH["platform_set_token_unlimited"](client, 5)
+
+    body = client.update_token.call_args.args[0]
+    assert body["name"] == "token-a"
+    assert body["amount_limit_enabled"] is False
+    assert body["unlimited_quota"] is True
+    assert body["input_token_limit_enabled"] is False
+    assert "key" not in body
+    assert client.update_token.call_args.kwargs["preserve_token_model_rate_limits"] is True
+
+
 @pytest.mark.parametrize(
     ("kind", "method_name", "audit_action"),
     [
@@ -146,6 +178,7 @@ def test_batch_delete_reports_upstream_count_mismatch(platform_client):
     [
         ("users", {"action": "enable", "ids": [1]}),
         ("channels", {"action": "restart", "ids": [1]}),
+        ("channels", {"action": "unlimited", "ids": [1]}),
         ("channels", {"action": "enable", "ids": []}),
         ("channels", {"action": "enable", "ids": [1, "2"]}),
         ("tokens", {"action": "delete", "ids": [True]}),
