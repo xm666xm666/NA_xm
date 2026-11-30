@@ -429,6 +429,8 @@ def save_workbook_data(
         dup_tokens,
         color_by="分组",
     )
+    duplicate_sheets = [wb[title] for title in (SHEET_DUP_CHANNELS, SHEET_DUP_TOKENS)]
+    wb._sheets = [ws for ws in wb._sheets if ws not in duplicate_sheets] + duplicate_sheets
 
     wb.save(path)
     wb.close()

@@ -9,7 +9,7 @@ BATCH_DIR = Path(__file__).resolve().parents[1]
 if str(BATCH_DIR) not in sys.path:
     sys.path.insert(0, str(BATCH_DIR))
 
-from openpyxl import load_workbook  # noqa: E402
+from openpyxl import Workbook, load_workbook  # noqa: E402
 
 from lib.data_summary import (  # noqa: E402
     ACTIVITY_HEADER,
@@ -19,6 +19,7 @@ from lib.data_summary import (  # noqa: E402
     EXCEL_STEM,
     SHEET_CHANNELS,
     SHEET_DUP_CHANNELS,
+    SHEET_DUP_TOKENS,
     SHEET_TOKENS,
     TOKEN_HEADERS,
 )
@@ -474,3 +475,22 @@ def test_custom_env_sheets_are_saved_and_loaded(tmp_path: Path):
     channel_rows, token_rows = load_workbook_data(excel_path)
     assert channel_rows["k8s-test"][0]["名称"] == "channel-a"
     assert token_rows["k8s-test"][0]["名称"] == "token-a"
+
+
+def test_duplicate_sheets_are_always_last(tmp_path: Path):
+    excel_path = tmp_path / "sheet-order.xlsx"
+    wb = Workbook()
+    wb.active.title = SHEET_DUP_TOKENS
+    wb.create_sheet(SHEET_DUP_CHANNELS)
+    wb.save(excel_path)
+    wb.close()
+
+    save_workbook_data(
+        excel_path,
+        channel_env_rows={"test": []},
+        token_env_rows={"test": []},
+    )
+
+    wb = load_workbook(excel_path)
+    assert wb.sheetnames[-2:] == [SHEET_DUP_CHANNELS, SHEET_DUP_TOKENS]
+    wb.close()
