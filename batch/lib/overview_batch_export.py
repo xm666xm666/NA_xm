@@ -91,12 +91,13 @@ def _mapping(raw: str) -> dict[str, str]:
     return result
 
 
-def _token_quota(raw: str) -> str:
+def _token_quota(raw: str, *, use_total: bool = False) -> str:
     text = _text(raw).replace(",", "")
     if not text or text.lower() in {"无限额度", "无限", "unlimited"}:
         return ""
     if "/" in text:
-        text = text.split("/", 1)[0].strip()
+        text = text.split("/", 1)[1 if use_total else 0].strip()
+    text = re.sub(r"\s*tokens?$", "", text, flags=re.IGNORECASE).strip()
     try:
         value = int(float(text))
     except (TypeError, ValueError):
@@ -142,7 +143,8 @@ def token_batch_line(row: dict[str, Any]) -> str:
     models = [item.strip() for item in re.split(r"[,，;；|]+", models_raw) if item.strip()]
     if not models:
         return ""
-    quota = _token_quota(_cell(row, "剩余额度", "额度", "额度(tokens)", "remain_quota"))
+    quota_raw = _cell(row, "剩余额度", "额度", "额度(tokens)", "remain_quota")
+    quota = _token_quota(quota_raw, use_total="token" in quota_raw.lower())
     parts = [name, group, "、".join(models)]
     if quota:
         parts.append(quota)

@@ -62,6 +62,29 @@ def test_token_to_row_project_env_matches_group():
     assert row["项目环境"] == row["分组"]
 
 
+def test_token_to_row_prefers_period_tokens_over_unlimited_amount():
+    row = token_to_row(
+        {
+            "name": "monthly-token",
+            "group": "default",
+            "status": 1,
+            "unlimited_quota": True,
+            "remain_quota": 0,
+            "input_token_limit_enabled": True,
+            "input_token_period": "month",
+            "input_token_limit_k": "1000",
+            "input_token_quota": {
+                "enabled": True,
+                "remaining_tokens": "750000",
+                "limit_tokens": "1000000",
+                "used_tokens": "250000",
+            },
+        },
+        [],
+    )
+    assert row["剩余额度"] == "750000/1000000 Tokens"
+
+
 def test_channel_to_row_deploy_time_from_created_time():
     row = channel_to_row(
         {

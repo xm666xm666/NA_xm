@@ -103,6 +103,37 @@ class OverviewBatchExportTests(unittest.TestCase):
             self.assertEqual(token_sheet.cell(row=2, column=11).value, "token-alpha\tgateway\tmodel-a、model-b\t120")
             workbook.close()
 
+    def test_period_token_limit_uses_total_in_batch_config_and_txt_export(self):
+        token = {
+            "名称": "monthly-token",
+            "项目环境": "test",
+            "状态": "已启用",
+            "剩余额度": "750000/1000000 Tokens",
+            "分组": "gateway",
+            "可用模型": "model-a",
+            "包含渠道": "gateway-alpha",
+            "IP限制": "无限制",
+            "创建时间": "",
+            "过期时间": "",
+        }
+        expected = "monthly-token\tgateway\tmodel-a\t1000000"
+        self.assertEqual(batch_line_for_row(token, "tokens"), expected)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "summary.xlsx"
+            save_workbook_data(
+                path,
+                channel_env_rows={"test": []},
+                token_env_rows={"test": [token]},
+            )
+            from openpyxl import load_workbook
+
+            workbook = load_workbook(path)
+            self.assertEqual(workbook["test-令牌管理"].cell(row=2, column=11).value, expected)
+            workbook.close()
+            lines, _stats = build_overview_batch_export(path, "tokens")
+            self.assertEqual(lines, [expected])
+
     def test_azure_channel_requires_api_version(self):
         row = {
             "名称": "azure-alpha",

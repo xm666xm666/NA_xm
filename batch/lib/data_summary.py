@@ -302,6 +302,26 @@ def _format_expire_time(value: Any) -> str:
 
 
 def _format_remain_quota(token: dict[str, Any]) -> str:
+    if token.get("input_token_limit_enabled"):
+        quota = token.get("input_token_quota")
+        quota = quota if isinstance(quota, dict) else {}
+        try:
+            limit = int(quota.get("limit_tokens"))
+        except (TypeError, ValueError):
+            try:
+                limit = int(token.get("input_token_limit_k")) * 1000
+            except (TypeError, ValueError):
+                limit = None
+        if limit is not None and limit > 0:
+            try:
+                remaining = int(quota.get("remaining_tokens"))
+            except (TypeError, ValueError):
+                try:
+                    remaining = max(0, limit - int(quota.get("used_tokens")))
+                except (TypeError, ValueError):
+                    remaining = None
+            remaining_text = str(remaining) if remaining is not None else "未知"
+            return f"{remaining_text}/{limit} Tokens"
     if token.get("unlimited_quota"):
         return "无限额度"
     remain = token.get("remain_quota")
@@ -411,6 +431,11 @@ def _enrich_token_for_summary(client: NewAPIClient, token: dict[str, Any]) -> di
         or record.get("created_time") in (None, "", 0)
         or record.get("allow_ips") is None
         or "expired_time" not in record
+        or (
+            bool(record.get("input_token_limit_enabled"))
+            and not isinstance(record.get("input_token_quota"), dict)
+            and record.get("input_token_limit_k") in (None, "")
+        )
     )
     if not need_detail:
         return record
@@ -427,6 +452,10 @@ def _enrich_token_for_summary(client: NewAPIClient, token: dict[str, Any]) -> di
         "remain_quota",
         "used_quota",
         "unlimited_quota",
+        "input_token_limit_enabled",
+        "input_token_period",
+        "input_token_limit_k",
+        "input_token_quota",
         "group",
         "status",
         "model_limits",
