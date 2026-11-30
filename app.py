@@ -1979,6 +1979,24 @@ def _overview_include_keys(body: dict[str, Any]) -> bool:
     return True
 
 
+def _overview_selected_envs(body: dict[str, Any]) -> set[str] | None:
+    raw_envs = body.get("site_envs")
+    raw_sites = body.get("sites")
+    if not isinstance(raw_envs, list) and not isinstance(raw_sites, list):
+        return None
+    selected = {
+        str(item).strip().lower()
+        for item in (raw_envs if isinstance(raw_envs, list) else [])
+        if str(item).strip()
+    }
+    selected.update(
+        str(item.get("env") or "").strip().lower()
+        for item in (raw_sites if isinstance(raw_sites, list) else [])
+        if isinstance(item, dict) and str(item.get("env") or "").strip()
+    )
+    return selected
+
+
 def _allow_latest(body: dict[str, Any] | None = None) -> bool:
     text = str(request.args.get("allow_latest") or "").strip().lower()
     if text in {"1", "true", "yes", "on"}:
@@ -3595,6 +3613,7 @@ def api_overview_collect():
             gateway_path=gateway_path,
             volc_rows=volc_rows,
             azure_rows=azure_rows,
+            selected_envs=_overview_selected_envs(body),
         )
     finally:
         if tmp_gateway and tmp_gateway.exists():

@@ -18,6 +18,9 @@ from .data_summary import (
     SHEET_DUP_CHANNELS,
     SHEET_DUP_TOKENS,
     SHEET_TOKENS,
+    channel_sheet_title,
+    summary_envs_from_sheet_names,
+    token_sheet_title,
 )
 from .data_summary_exporter import excel_dir, latest_excel_path, pick_latest_path, sort_excel_files_latest_first
 from .data_summary_exporter import apply_channel_remark_mismatch_style
@@ -285,12 +288,57 @@ def _fill_volcano_base_urls(wb) -> None:
                 base_cell.value = DEFAULT_VOLCANO_BASE_URL
 
 
+def _filter_duplicate_sheet(wb, title: str, selected_titles: set[str]) -> None:
+    if title not in wb.sheetnames:
+        return
+    ws = wb[title]
+    headers = [str(cell.value or "").strip() for cell in ws[1]]
+    if "来源" not in headers or "重复序号" not in headers:
+        return
+    source_col = headers.index("来源") + 1
+    serial_col = headers.index("重复序号") + 1
+    groups: dict[str, list[int]] = {}
+    rows_to_delete: set[int] = set()
+    for row_idx in range(2, (ws.max_row or 1) + 1):
+        source = str(ws.cell(row=row_idx, column=source_col).value or "").strip().lower()
+        serial = str(ws.cell(row=row_idx, column=serial_col).value or "").strip()
+        if source not in selected_titles:
+            rows_to_delete.add(row_idx)
+            continue
+        groups.setdefault(serial, []).append(row_idx)
+    for row_indexes in groups.values():
+        if len(row_indexes) < 2:
+            rows_to_delete.update(row_indexes)
+    for row_idx in sorted(rows_to_delete, reverse=True):
+        ws.delete_rows(row_idx, 1)
+
+
+def _filter_gateway_sheets(wb, selected_envs: list[str] | set[str] | tuple[str, ...] | None) -> None:
+    if selected_envs is None:
+        return
+    selected = {str(env or "").strip().lower() for env in selected_envs if str(env or "").strip()}
+    for env in summary_envs_from_sheet_names(wb.sheetnames):
+        if env in selected:
+            continue
+        for title in (channel_sheet_title(env), token_sheet_title(env)):
+            if title in wb.sheetnames:
+                del wb[title]
+    selected_titles = {
+        title
+        for env in selected
+        for title in (channel_sheet_title(env), token_sheet_title(env))
+    }
+    _filter_duplicate_sheet(wb, SHEET_DUP_CHANNELS, selected_titles)
+    _filter_duplicate_sheet(wb, SHEET_DUP_TOKENS, selected_titles)
+
+
 def save_overview_workbook(
     path: Path,
     *,
     gateway_path: Path | None = None,
     volc_rows: list[dict[str, Any]] | None = None,
     azure_rows: list[dict[str, Any]] | None = None,
+    selected_envs: list[str] | set[str] | tuple[str, ...] | None = None,
 ) -> Path:
     """同一工作簿：③ 全部工作表 + 火山云 + Azure OpenAI + 总览目录。"""
     path = Path(path)
@@ -306,6 +354,7 @@ def save_overview_workbook(
         placeholder = wb.active
         placeholder.title = "_empty"
 
+    _filter_gateway_sheets(wb, selected_envs)
     _fill_volcano_base_urls(wb)
     _ensure_channel_remark_columns(wb)
 

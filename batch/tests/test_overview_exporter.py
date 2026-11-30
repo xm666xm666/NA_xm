@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lib.data_summary import SHEET_CHANNELS, SHEET_TOKENS
+from lib.data_summary import SHEET_CHANNELS, SHEET_DUP_CHANNELS, SHEET_TOKENS
 from lib.data_summary_exporter import save_workbook_data
 from lib.overview_exporter import (
     OVERVIEW_STEM,
@@ -26,6 +26,50 @@ from lib.upstream_exporter import SHEET_AZURE, SHEET_VOLC
 
 
 class OverviewWorkbookTests(unittest.TestCase):
+    def test_overview_only_includes_selected_environments(self):
+        from openpyxl import load_workbook
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gateway = root / "gateway.xlsx"
+            channel_rows = {
+                "test": [{"名称": "shared-test-uat", "模型列表": "m"}],
+                "uat": [{"名称": "shared-test-uat", "模型列表": "m"}, {"名称": "shared-uat-prod", "模型列表": "m"}],
+                "prod": [{"名称": "shared-uat-prod", "模型列表": "m"}],
+            }
+            token_rows = {
+                "test": [{"名称": "test-token"}],
+                "uat": [{"名称": "uat-token"}],
+                "prod": [{"名称": "prod-token"}],
+            }
+            save_workbook_data(gateway, channel_env_rows=channel_rows, token_env_rows=token_rows)
+            dest = root / "overview.xlsx"
+            save_overview_workbook(
+                dest,
+                gateway_path=gateway,
+                volc_rows=[],
+                azure_rows=[],
+                selected_envs={"uat", "prod"},
+            )
+
+            wb = load_workbook(dest, read_only=True, data_only=True)
+            try:
+                self.assertNotIn(SHEET_CHANNELS["test"], wb.sheetnames)
+                self.assertNotIn(SHEET_TOKENS["test"], wb.sheetnames)
+                self.assertIn(SHEET_CHANNELS["uat"], wb.sheetnames)
+                self.assertIn(SHEET_TOKENS["uat"], wb.sheetnames)
+                self.assertIn(SHEET_CHANNELS["prod"], wb.sheetnames)
+                self.assertIn(SHEET_TOKENS["prod"], wb.sheetnames)
+                rows = list(wb[SHEET_DUP_CHANNELS].iter_rows(min_row=2, values_only=True))
+                headers = [cell.value for cell in wb[SHEET_DUP_CHANNELS][1]]
+                self.assertEqual({row[headers.index("名称")] for row in rows}, {"shared-uat-prod"})
+                self.assertEqual(
+                    {row[headers.index("来源")] for row in rows},
+                    {SHEET_CHANNELS["uat"], SHEET_CHANNELS["prod"]},
+                )
+            finally:
+                wb.close()
+
     def test_merge_gateway_and_upstream(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
