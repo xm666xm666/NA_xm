@@ -59,7 +59,8 @@ def _restore_type_labels(text: str, mapping: dict[str, str]) -> str:
 
 def normalize_raw_text(raw_text: str) -> str:
     """统一换行符，便于后续分段与拆行。"""
-    return (raw_text or "").replace("\r\n", "\n").replace("\r", "\n")
+    text = (raw_text or "").replace("\r\n", "\n").replace("\r", "\n")
+    return re.sub(r"(?i)\b(https?)\\://", r"\1://", text)
 
 
 def split_input_lines(text: str) -> list[str]:
@@ -79,6 +80,8 @@ def split_input_lines(text: str) -> list[str]:
     for segment in _FIELD_DELIMITER_RE.split(protected):
         line = _restore_numeric_commas(segment.strip())
         line = _restore_type_labels(line, type_map)
+        if line.endswith("\\"):
+            line = line[:-1].rstrip()
         if line:
             lines.append(line)
     return lines

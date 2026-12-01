@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import re
+
 from .patterns import (
     ARK_KEY_RE,
     AZURE_KEY_RE,
     EP_MODEL_RE,
+    GPUSTACK_KEY_RE,
     MODEL_MAPPING_RE,
     NOISE_LINE_RE,
     PROJECT_NAME_RE,
@@ -28,7 +31,10 @@ def _is_noise_line(line: str) -> bool:
 
 
 def _normalize_line(raw: str) -> str:
-    return raw.strip()
+    line = raw.strip()
+    if line.endswith("\\"):
+        line = line[:-1].rstrip()
+    return re.sub(r"(?i)\b(https?)\\://", r"\1://", line)
 
 
 def _score_project_name(line: str) -> float:
@@ -64,6 +70,7 @@ def _block_has_anchor(block: list[str]) -> bool:
         return True
     has_key = bool(
         ARK_KEY_RE.search(joined)
+        or any(GPUSTACK_KEY_RE.match(line.strip()) for line in block)
         or UUID_RE.search(joined)
         or SK_KEY_RE.search(joined)
     )
@@ -90,6 +97,8 @@ def _is_title_only_block(block: list[str]) -> bool:
     if any(AZURE_KEY_RE.match(line.strip()) for line in block):
         return False
     if SK_KEY_RE.search(joined) or URL_RE.search(joined):
+        return False
+    if any(GPUSTACK_KEY_RE.match(line.strip()) for line in block):
         return False
     if _block_has_mapping(block):
         return False

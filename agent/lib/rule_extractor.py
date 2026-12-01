@@ -21,6 +21,7 @@ from .patterns import (
     AZURE_KEY_RE,
     EP_MODEL_RE,
     ENV_SUFFIX_RE,
+    GPUSTACK_KEY_RE,
     NOISE_LINE_RE,
     PATH_MODEL_RE,
     PROJECT_NAME_RE,
@@ -116,6 +117,7 @@ def _line_has_secret(line: str) -> bool:
     stripped = line.strip()
     return bool(
         ARK_KEY_RE.search(line)
+        or GPUSTACK_KEY_RE.match(stripped)
         or UUID_RE.search(line)
         or SK_KEY_RE.search(line)
         or AZURE_KEY_RE.match(stripped)
@@ -140,6 +142,10 @@ def _pick_project_name(lines: list[str]) -> tuple[str, str]:
 
 
 def _pick_api_key(lines: list[str]) -> tuple[str, str]:
+    for line in lines:
+        stripped = line.strip()
+        if GPUSTACK_KEY_RE.match(stripped):
+            return stripped, "rule:gpustack_key"
     for line in lines:
         stripped = line.strip()
         if stripped.lower().startswith("ark-"):

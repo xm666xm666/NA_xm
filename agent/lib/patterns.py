@@ -11,6 +11,9 @@ UUID_RE = re.compile(
 
 SK_KEY_RE = re.compile(r"\bsk-[A-Za-z0-9._-]{8,}\b")
 
+# GPUStack OpenAI 兼容接口密钥：gpustack_ 前缀 + 十六进制/下划线分段
+GPUSTACK_KEY_RE = re.compile(r"^gpustack_[A-Za-z0-9_-]{8,}$", re.IGNORECASE)
+
 # 火山方舟 ark- 格式密钥（不用尾部 \b，避免在倒数第二段 `-` 处截断）
 ARK_KEY_RE = re.compile(r"ark-[\w-]+", re.IGNORECASE)
 
