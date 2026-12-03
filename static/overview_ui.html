@@ -301,6 +301,8 @@
     let selectedEnvs = new Set(ENV_ORDER);
     let hygienePayload = { actions: [], disabled_actions: [] };
     let pendingStatus = { action: "disable", keys: [], force_hold: false, file: "", dryOk: false };
+    let statusModalBusy = false;
+    let statusRequestSerial = 0;
     const ARTIFACT_CAP = 200;
 
     function selectedFile(id) {
@@ -571,17 +573,47 @@
       ).join("") + (skipped ? `<p><strong>跳过</strong></p><pre class="na-preview-pre">${esc(skipped)}</pre>` : "");
     }
 
-    async function postStatus(dryRun) {
+    function setStatusModalBusy(busy, phase = "") {
+      statusModalBusy = busy;
       const enabling = pendingStatus.action === "enable";
+      $("disableCancel").disabled = busy;
+      $("disableDryRun").disabled = busy;
+      $("disableConfirm").disabled = busy || !pendingStatus.dryOk;
+      $("disableDryRun").textContent = busy && phase === "dry" ? "正在预检…" : "连接预检";
+      $("disableConfirm").textContent = busy && phase === "confirm"
+        ? (enabling ? "正在重新启用…" : "正在禁用…")
+        : (enabling ? "确认重新启用" : "确认禁用");
+      $("disableModal").setAttribute("aria-busy", busy ? "true" : "false");
+    }
+
+    function closeStatusModal() {
+      statusRequestSerial += 1;
+      pendingStatus.dryOk = false;
+      $("disableModal").hidden = true;
+      setStatusModalBusy(false);
+    }
+
+    function statusSnapshot() {
+      return {
+        action: pendingStatus.action,
+        keys: [...pendingStatus.keys],
+        force_hold: pendingStatus.force_hold,
+        file: pendingStatus.file,
+        sites: payloadSites(),
+      };
+    }
+
+    async function postStatus(status, dryRun) {
+      const enabling = status.action === "enable";
       const resp = await fetch(enabling ? "/api/hygiene/confirm-enable" : "/api/hygiene/confirm-disable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          file: pendingStatus.file,
-          keys: pendingStatus.keys,
-          force_hold: pendingStatus.force_hold,
+          file: status.file,
+          keys: status.keys,
+          force_hold: status.force_hold,
           dry_run: dryRun,
-          sites: payloadSites(),
+          sites: status.sites,
         }),
       });
       const data = await resp.json();
@@ -600,9 +632,11 @@
       if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
       const pack = data.data || {};
       if (!previewTargetCount(pack)) throw new Error(enabling ? "没有可重新启用的渠道或令牌" : "没有可禁用的渠道或令牌");
+      statusRequestSerial += 1;
+      statusModalBusy = false;
       pendingStatus = { action, keys, force_hold: enabling ? false : $("forceHold").checked, file, dryOk: false };
-      $("disableConfirm").disabled = true;
       renderStatusPreview(pack, action);
+      setStatusModalBusy(false);
       $("disableModal").hidden = false;
     }
 
@@ -1382,34 +1416,65 @@
         NAUi.showBanner("userBanner", e.message || String(e), "err");
       }
     });
-    $("disableCancel").addEventListener("click", () => { $("disableModal").hidden = true; });
+    $("disableCancel").addEventListener("click", closeStatusModal);
     $("disableDryRun").addEventListener("click", async () => {
+      if (statusModalBusy) return;
+      const requestSerial = ++statusRequestSerial;
+      pendingStatus.dryOk = false;
+      setStatusModalBusy(true, "dry");
+      $("disableModalHint").textContent = "正在检查站点连接并执行预检，请稍候…";
       try {
         const ready = await ensureKeyAuth(payloadSites(), { confirmLabel: "确认并预检" });
-        if (ready === null) return;
+        if (requestSerial !== statusRequestSerial) return;
+        if (ready === null) {
+          $("disableModalHint").textContent = "预检未完成，请检查站点登录状态后重试。";
+          return;
+        }
         envSites = ready.length ? ready : envSites;
-        const data = await postStatus(true);
+        const data = await postStatus(statusSnapshot(), true);
+        if (requestSerial !== statusRequestSerial) return;
         pendingStatus.dryOk = true;
-        $("disableConfirm").disabled = false;
         $("disableModalHint").textContent = data.message || `预检完成，请确认后再${pendingStatus.action === "enable" ? "重新启用" : "禁用"}`;
         NAUi.toast("预检完成", "ok");
       } catch (e) {
+        if (requestSerial !== statusRequestSerial) return;
         pendingStatus.dryOk = false;
-        $("disableConfirm").disabled = true;
-        NAUi.showBanner("userBanner", e.message || String(e), "err");
+        const message = e.message || String(e);
+        $("disableModalHint").textContent = `预检失败：${message}`;
+        NAUi.showBanner("userBanner", message, "err");
+      } finally {
+        if (requestSerial === statusRequestSerial) setStatusModalBusy(false);
       }
     });
     $("disableConfirm").addEventListener("click", async () => {
-      if (!pendingStatus.dryOk) return;
-      const enabling = pendingStatus.action === "enable";
-      const filename = pendingStatus.file;
+      if (statusModalBusy) return;
+      if (!pendingStatus.dryOk) {
+        $("disableModalHint").textContent = "请先完成连接预检，再执行确认操作。";
+        return;
+      }
+      const status = statusSnapshot();
+      const enabling = status.action === "enable";
+      const filename = status.file;
+      const requestSerial = ++statusRequestSerial;
+      setStatusModalBusy(true, "confirm");
+      $("disableModalHint").textContent = `正在${enabling ? "重新启用" : "禁用"}，站点较多时可能需要一些时间，请勿重复点击…`;
       try {
-        const data = await postStatus(false);
-        $("disableModal").hidden = true;
+        const data = await postStatus(status, false);
+        if (requestSerial !== statusRequestSerial) return;
+        closeStatusModal();
         NAUi.showBanner("userBanner", data.message || (enabling ? "已重新启用" : "已禁用"), data.success ? "ok" : "warn");
-        await loadHygieneActions(filename);
+        try {
+          await loadHygieneActions(filename);
+        } catch (refreshError) {
+          NAUi.showBanner("userBanner", `操作已完成，但列表刷新失败：${refreshError.message || refreshError}`, "warn");
+        }
       } catch (e) {
-        NAUi.showBanner("userBanner", e.message || String(e), "err");
+        if (requestSerial !== statusRequestSerial) return;
+        const message = e.message || String(e);
+        $("disableModalHint").textContent = `${enabling ? "重新启用" : "禁用"}失败：${message}。请检查提示后重试。`;
+        NAUi.showBanner("userBanner", message, "err");
+      } finally {
+        if (requestSerial === statusRequestSerial) setStatusModalBusy(false);
       }
     });
 
