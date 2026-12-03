@@ -807,8 +807,18 @@ class NewAPIClient:
             headers=self._headers(),
             timeout=self.timeout,
         )
+        data = resp.json() if resp.status_code < 400 else {}
+        if resp.status_code == 400 or (resp.status_code < 400 and not data.get("success")):
+            _log.info("轻量令牌状态更新被上游拒绝，改用完整令牌数据 | id=%s", token_id)
+            record = self.get_token(token_id)
+            payload = dict(record)
+            payload.pop("key", None)
+            payload.pop("token", None)
+            payload["id"] = int(token_id)
+            payload["status"] = int(status)
+            payload = self.prepare_token_payload_for_gateway(payload)
+            return self.update_token(payload, preserve_token_model_rate_limits=True)
         resp.raise_for_status()
-        data = resp.json()
         if not data.get("success"):
             raise RuntimeError(data.get("message") or "更新令牌状态失败")
         return data

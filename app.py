@@ -4291,6 +4291,7 @@ def _hygiene_confirm_status(action: str):
                 }
                 if ch.failed_count:
                     failed = True
+                    env_result["success"] = False
             if tk_text:
                 tk = BATCH["run_token_batch_status"](
                     base_url=base_url,
@@ -4309,6 +4310,7 @@ def _hygiene_confirm_status(action: str):
                 }
                 if tk.failed_count:
                     failed = True
+                    env_result["success"] = False
             results[env] = env_result
         except Exception as exc:  # noqa: BLE001
             failed = True
@@ -4325,7 +4327,7 @@ def _hygiene_confirm_status(action: str):
     if dry_run:
         message = "预启用完成，请确认清单" if action == "enable" else "预禁用完成，请确认清单"
     elif failed:
-        message = "部分环境失败"
+        message = _hygiene_failure_message(results)
     else:
         message = "已重新启用并更新处理记录" if action == "enable" else "已禁用并记入处理记录"
 
@@ -4336,6 +4338,27 @@ def _hygiene_confirm_status(action: str):
             "data": {"preview": preview, "results": results, "dry_run": dry_run, "filename": path.name, "action": action},
         }
     )
+
+
+def _hygiene_failure_message(results: dict[str, Any]) -> str:
+    details: list[str] = []
+    for env, result in results.items():
+        env_label = env.upper()
+        if result.get("message"):
+            details.append(f"{env_label}：{result['message']}")
+        for kind, label in (("channels", "渠道"), ("tokens", "令牌")):
+            pack = result.get(kind) or {}
+            for item in pack.get("items") or []:
+                if item.get("success") is not False:
+                    continue
+                name = str(item.get("name") or item.get("target_id") or "未知项")
+                details.append(f"{env_label} {label} {name}：{item.get('message') or '操作失败'}")
+    if not details:
+        return "部分环境失败"
+    visible = details[:6]
+    if len(details) > len(visible):
+        visible.append(f"另有 {len(details) - len(visible)} 项失败")
+    return f"部分环境失败：{'；'.join(visible)}"
 
 
 @app.post("/api/hygiene/confirm-disable")

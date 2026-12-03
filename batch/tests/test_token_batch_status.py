@@ -11,6 +11,7 @@ if str(BATCH_DIR) not in sys.path:
     sys.path.insert(0, str(BATCH_DIR))
 
 from lib.token_batch_delete import parse_token_name_group_rows  # noqa: E402
+from lib.api_client import NewAPIClient  # noqa: E402
 from lib.token_batch_status import (  # noqa: E402
     TOKEN_STATUS_DISABLED,
     TOKEN_STATUS_ENABLED,
@@ -77,6 +78,34 @@ def test_run_token_status_enable_dry_run():
     assert result.matched_count == 1
     assert result.items[0]["target_status"] == TOKEN_STATUS_ENABLED
     client.update_token_status.assert_not_called()
+
+
+def test_update_token_status_falls_back_to_full_validated_payload():
+    client = NewAPIClient("http://example.com")
+    response = MagicMock(status_code=200)
+    response.json.return_value = {"success": False, "message": "请输入 Token 上限（整数 k）"}
+    client.session.put = MagicMock(return_value=response)
+    client.get_token = MagicMock(return_value={
+        "id": 5,
+        "name": "token-a",
+        "key": "secret",
+        "status": 1,
+        "input_token_limit_enabled": True,
+        "input_token_period": "month",
+        "input_token_limit_k": "500",
+    })
+    client.prepare_token_payload_for_gateway = MagicMock(side_effect=lambda payload: payload)
+    client.update_token = MagicMock(return_value={"success": True})
+
+    result = client.update_token_status(5, TOKEN_STATUS_DISABLED)
+
+    assert result["success"] is True
+    body = client.update_token.call_args.args[0]
+    assert body["id"] == 5
+    assert body["status"] == TOKEN_STATUS_DISABLED
+    assert body["input_token_limit_k"] == "500"
+    assert "key" not in body
+    assert client.update_token.call_args.kwargs["preserve_token_model_rate_limits"] is True
 
 
 if __name__ == "__main__":

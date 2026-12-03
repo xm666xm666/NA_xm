@@ -99,3 +99,19 @@ def test_confirm_enable_uses_enable_action_and_marks_only_after_confirmation(mon
     assert all(call["action"] == "enable" for call in calls["status"])
     assert all(call["dry_run"] is dry_run for call in calls["status"])
     assert len(calls["marked"]) == (0 if dry_run else 1)
+
+
+def test_hygiene_failure_message_includes_upstream_item_error():
+    message = server._hygiene_failure_message({
+        "uat": {
+            "success": False,
+            "tokens": {
+                "items": [
+                    {"name": "token-a", "success": False, "message": "禁用失败: 上游拒绝操作"},
+                    {"name": "token-b", "success": True},
+                ],
+            },
+        },
+    })
+
+    assert message == "部分环境失败：UAT 令牌 token-a：禁用失败: 上游拒绝操作"
