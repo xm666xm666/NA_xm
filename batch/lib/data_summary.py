@@ -1280,6 +1280,8 @@ def run_data_summary_collect(
     stats = CollectStats(include_keys=bool(include_keys))
     type_labels = _build_type_label_map()
     root_dir = excel_path.parent.parent
+    if staging and output_path and not output_path.name.lower().endswith(".part.xlsx"):
+        raise ValueError("分站采集只能续写本次采集的 .part.xlsx 暂存文件")
 
     requested_envs = ordered_summary_envs(
         [detect_env(site.base_url, site.env) for site in sites]
@@ -1289,8 +1291,8 @@ def run_data_summary_collect(
     touched_envs: set[str] = set()
     workbook_envs = list(requested_envs)
 
-    # 一键采集始终新建 Excel；同一次点击多站时通过 output_path 写入同一新文件
-    session_path = output_path if (output_path and output_path.exists()) else None
+    # 只合并同一次点击已生成的暂存文件；正式表和历史表一律不参与采集。
+    session_path = output_path if (staging and output_path and output_path.exists()) else None
     if session_path:
         try:
             prev_ch, prev_tk = load_workbook_data(session_path)

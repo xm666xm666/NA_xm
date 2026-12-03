@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 BATCH_DIR = Path(__file__).resolve().parents[1]
 if str(BATCH_DIR) not in sys.path:
     sys.path.insert(0, str(BATCH_DIR))
@@ -399,7 +401,7 @@ def test_collect_session_output_path_merges_envs(tmp_path: Path):
     root = tmp_path
     excel_dir = root / "excel"
     excel_dir.mkdir()
-    session_path = excel_dir / "session.xlsx"
+    session_path = excel_dir / "session.part.xlsx"
 
     def fake_fetch(site, *, type_labels, include_keys=False):
         env = site.env
@@ -417,16 +419,18 @@ def test_collect_session_output_path_merges_envs(tmp_path: Path):
         return env, [row], [], meta
 
     with patch("lib.data_summary.fetch_site_data", fake_fetch), patch(
-        "lib.data_summary.build_timestamped_path", lambda _root: session_path
+        "lib.data_summary.build_staging_path", lambda _root: session_path
     ):
         _stats1, saved1 = run_data_summary_collect(
             sites=[SiteConfig(base_url="https://test.example.com", username="a", password="x", env="test")],
             excel_path=session_path,
+            staging=True,
         )
         stats2, saved2 = run_data_summary_collect(
             sites=[SiteConfig(base_url="https://uat.example.com", username="a", password="x", env="uat")],
             excel_path=session_path,
             output_path=session_path,
+            staging=True,
         )
 
     assert saved1 == session_path
@@ -436,6 +440,19 @@ def test_collect_session_output_path_merges_envs(tmp_path: Path):
     assert [row["名称"] for row in channel_rows["uat"]] == ["uat-only"]
     assert stats2.channels_in_sheet["test"] == 1
     assert stats2.channels_in_sheet["uat"] == 1
+
+
+def test_collect_staging_rejects_finalized_output(tmp_path: Path):
+    from lib.data_summary import SiteConfig, run_data_summary_collect
+
+    finalized = tmp_path / "excel" / "old.xlsx"
+    with pytest.raises(ValueError, match="暂存文件"):
+        run_data_summary_collect(
+            sites=[SiteConfig(base_url="https://test.example.com", username="a", password="x", env="test")],
+            excel_path=finalized,
+            output_path=finalized,
+            staging=True,
+        )
 
 
 def test_collect_all_fail_does_not_write(tmp_path: Path):

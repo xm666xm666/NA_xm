@@ -5642,6 +5642,7 @@ def data_summary_collect():
                 }
             ), 400
 
+    staging = bool(body.get("staging"))
     output_path = None
     raw_output = str(body.get("output_path") or body.get("target_file") or "").strip()
     if raw_output:
@@ -5652,6 +5653,8 @@ def data_summary_collect():
             return jsonify({"success": False, "message": "output_path 无效"}), 400
         if output_path.suffix.lower() != ".xlsx":
             return jsonify({"success": False, "message": "output_path 须为 .xlsx 文件"}), 400
+        if not staging or not BATCH["is_staging_excel"](output_path):
+            return jsonify({"success": False, "message": "采集始终实时拉取；分站续写仅支持本次采集的 .part.xlsx 暂存文件"}), 400
         try:
             output_path.relative_to(_ensure_excel_dir().resolve())
         except ValueError:
@@ -5665,7 +5668,7 @@ def data_summary_collect():
             excel_path=excel_path,
             include_keys=include_keys,
             output_path=output_path,
-            staging=bool(body.get("staging")),
+            staging=staging,
         )
         message = (
             f"采集完成：成功 {stats.sites_ok} 个站点"
