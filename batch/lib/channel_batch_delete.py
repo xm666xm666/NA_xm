@@ -1,7 +1,8 @@
-"""按名称+分组 或 按渠道 ID 批量删除渠道。"""
+"""按渠道名、模型名、名称+分组或渠道 ID 批量删除渠道。"""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from .api_client import NewAPIClient, authenticate_client
@@ -11,11 +12,12 @@ from .channel_builder import (
     _is_log_line,
     parse_data_line,
 )
+from .channel_models import extract_channel_models
 from .duplicate_checker import build_existing_index, channel_name_group
 
 
 def parse_channel_delete_rows(text: str) -> list[dict[str, str]]:
-    """删除行：优先「名称 分组」；完整创建行（含 模型->上游）也可。"""
+    """删除/启停行：名称、模型名或「名称 分组」；完整创建行也可。"""
     rows: list[dict[str, str]] = []
     for index, raw in enumerate((text or "").splitlines(), start=1):
         line = raw.strip()
@@ -34,10 +36,39 @@ def parse_channel_delete_rows(text: str) -> list[dict[str, str]]:
             rows.append({"名称": parts[0], "分组": parts[1]})
             continue
         parts = line.split()
-        if len(parts) < 2:
-            raise ValueError(f"第 {index} 行无法解析，格式：名称 [空格] 分组")
-        rows.append({"名称": " ".join(parts[:-1]), "分组": parts[-1]})
+        if len(parts) == 1:
+            rows.append({"名称": parts[0], "分组": ""})
+        else:
+            rows.append({"名称": " ".join(parts[:-1]), "分组": parts[-1]})
     return rows
+
+
+def channel_match_models(channel: dict[str, Any]) -> set[str]:
+    models = set(extract_channel_models(channel))
+    mapping_raw = channel.get("model_mapping")
+    try:
+        mapping = json.loads(mapping_raw) if isinstance(mapping_raw, str) else mapping_raw
+    except (json.JSONDecodeError, TypeError):
+        mapping = None
+    if isinstance(mapping, dict):
+        models.update(str(value).strip() for value in mapping.values() if str(value).strip())
+    return models
+
+
+def find_channel_matches(
+    row: dict[str, str],
+    existing: list[dict[str, Any]],
+    pair_index: dict[tuple[str, str], dict[str, Any]],
+) -> tuple[list[dict[str, Any]], str]:
+    name = str(row.get("名称") or row.get("name") or "").strip()
+    group = str(row.get("分组") or row.get("group") or "").strip()
+    if group:
+        matched = pair_index.get(channel_name_group(name, group))
+        return ([matched] if matched and matched.get("id") is not None else []), "name_group"
+    by_name = [channel for channel in existing if str(channel.get("name") or "").strip() == name]
+    if by_name:
+        return by_name, "name"
+    return [channel for channel in existing if name in channel_match_models(channel)], "model"
 
 
 def _parse_channel_ids(raw: Any) -> list[int]:
@@ -144,7 +175,7 @@ def run_channel_batch_delete(
     dry_run: bool = True,
     channel_ids: list[int] | Any | None = None,
 ) -> BatchDeleteResult:
-    """优先按 channel_ids 删除；否则按批量文本（名称+分组）删除。"""
+    """优先按 channel_ids 删除；否则按渠道名、模型名或名称+分组删除。"""
     id_list = _parse_channel_ids(channel_ids)
     if id_list:
         return run_channel_batch_delete_by_ids(
@@ -164,7 +195,8 @@ def run_channel_batch_delete(
 
     existing = client.list_all_channels()
     index = build_existing_index(existing)
-    seen_pairs: set[tuple[str, str]] = set()
+    seen_inputs: set[tuple[str, str]] = set()
+    seen_ids: set[int] = set()
     ids_to_delete: list[int] = []
 
     result = BatchDeleteResult(total=len(rows), dry_run=dry_run)
@@ -172,20 +204,20 @@ def run_channel_batch_delete(
     for index_no, row in enumerate(rows, start=1):
         name = str(row.get("名称") or row.get("name") or "").strip()
         group = str(row.get("分组") or row.get("group") or "").strip()
-        if not name or not group:
+        if not name:
             result.failed_count += 1
             result.items.append(
                 {
                     "index": index_no,
                     "name": name or f"row-{index_no}",
                     "success": False,
-                    "message": "名称或分组不能为空",
+                    "message": "渠道名或模型名不能为空",
                 }
             )
             continue
 
         pair = channel_name_group(name, group)
-        if pair in seen_pairs:
+        if pair in seen_inputs:
             result.skipped_count += 1
             result.items.append(
                 {
@@ -197,10 +229,10 @@ def run_channel_batch_delete(
                 }
             )
             continue
-        seen_pairs.add(pair)
+        seen_inputs.add(pair)
 
-        matched = index.get(pair)
-        if not matched or matched.get("id") is None:
+        matches, match_by = find_channel_matches(row, existing, index)
+        if not matches:
             result.skipped_count += 1
             result.items.append(
                 {
@@ -208,26 +240,37 @@ def run_channel_batch_delete(
                     "name": name,
                     "success": True,
                     "skipped": True,
-                    "message": f"未找到匹配渠道（{name} / {group}）",
+                    "message": f"未找到匹配渠道或模型（{name}{f' / {group}' if group else ''}）",
                 }
             )
             continue
 
-        channel_id = int(matched["id"])
-        ids_to_delete.append(channel_id)
-        result.matched_count += 1
-        result.items.append(
-            {
-                "index": index_no,
-                "name": name,
-                "success": True,
-                "preview": dry_run,
-                "target_id": channel_id,
-                "message": (
-                    f"{'将删除' if dry_run else '已删除'}渠道 ID={channel_id}（{name} / {group}）"
-                ),
-            }
-        )
+        for matched in matches:
+            channel_id = int(matched["id"])
+            if channel_id in seen_ids:
+                result.skipped_count += 1
+                continue
+            seen_ids.add(channel_id)
+            ids_to_delete.append(channel_id)
+            result.matched_count += 1
+            actual_name = str(matched.get("name") or name).strip()
+            actual_group = str(matched.get("group") or "").strip()
+            result.items.append(
+                {
+                    "index": index_no,
+                    "name": actual_name,
+                    "group": actual_group,
+                    "success": True,
+                    "preview": dry_run,
+                    "target_id": channel_id,
+                    "matched_by": match_by,
+                    "query": name,
+                    "message": (
+                        f"{'将删除' if dry_run else '已删除'}渠道 ID={channel_id}"
+                        f"（{actual_name} / {actual_group or '—'}）"
+                    ),
+                }
+            )
 
     if dry_run or not ids_to_delete:
         return result

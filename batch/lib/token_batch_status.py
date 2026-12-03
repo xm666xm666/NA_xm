@@ -1,4 +1,4 @@
-"""按名称+分组批量启用或禁用令牌。"""
+"""按令牌名或名称+分组批量启用或禁用令牌。"""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from .channel_batch_status import (
     BatchStatusResult,
     _resolve_action,
 )
-from .token_batch_delete import parse_token_name_group_rows
-from .token_duplicate_checker import build_existing_index, token_name_group
+from .token_batch_delete import find_token_match, parse_token_name_group_rows
+from .token_duplicate_checker import build_existing_index, build_name_index, token_name_group
 
 TOKEN_STATUS_ENABLED = 1
 TOKEN_STATUS_DISABLED = 2
@@ -62,7 +62,9 @@ def run_token_batch_status(
 
     existing = client.list_all_tokens()
     index = build_existing_index(existing)
+    name_index = build_name_index(existing)
     seen_pairs: set[tuple[str, str]] = set()
+    seen_ids: set[int] = set()
     result = BatchStatusResult(
         total=len(rows),
         dry_run=dry_run,
@@ -80,14 +82,14 @@ def run_token_batch_status(
     for index_no, row in enumerate(rows, start=1):
         name = str(row.get("名称") or "").strip()
         group = str(row.get("分组") or "").strip()
-        if not name or not group:
+        if not name:
             result.failed_count += 1
             result.items.append(
                 {
                     "index": index_no,
                     "name": name or f"row-{index_no}",
                     "success": False,
-                    "message": "名称或分组不能为空",
+                    "message": "令牌名不能为空",
                 }
             )
             continue
@@ -108,7 +110,7 @@ def run_token_batch_status(
             continue
         seen_pairs.add(pair)
 
-        matched = index.get(pair)
+        matched = find_token_match(row, index, name_index)
         if not matched or matched.get("id") is None:
             result.skipped_count += 1
             result.items.append(
@@ -118,12 +120,17 @@ def run_token_batch_status(
                     "group": group,
                     "success": True,
                     "skipped": True,
-                    "message": f"未找到匹配令牌（{name} / {group}）",
+                    "message": f"未找到匹配令牌（{name}{f' / {group}' if group else ''}）",
                 }
             )
             continue
 
         token_id = int(matched["id"])
+        if token_id in seen_ids:
+            result.skipped_count += 1
+            continue
+        seen_ids.add(token_id)
+        actual_group = str(matched.get("group") or group).strip()
         current_status = _token_status_int(matched)
         status_label = _token_status_label(current_status)
         result.matched_count += 1
@@ -131,7 +138,7 @@ def run_token_batch_status(
         item = {
             "index": index_no,
             "name": name,
-            "group": group,
+            "group": actual_group,
             "success": True,
             "preview": dry_run,
             "target_id": token_id,
@@ -145,7 +152,7 @@ def run_token_batch_status(
                 if already_target
                 else (
                     f"{'将' if dry_run else '已'}{action_label}令牌 ID={token_id}"
-                    f"（{name} / {group}）；当前{status_label}"
+                    f"（{name} / {actual_group or '-'}）；当前{status_label}"
                 )
             ),
         }

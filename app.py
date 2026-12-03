@@ -6320,7 +6320,7 @@ def _status_response(result):
         "upstream": "按上游模型",
         "type": "按渠道类型全部",
         "ids": "按勾选/指定 ID",
-        "name": "按名称+分组",
+        "name": "按名称精确匹配（渠道支持模型名）",
     }.get(mode, "")
     prefix = f"[{mode_hint}] " if mode_hint else ""
     if result.dry_run:

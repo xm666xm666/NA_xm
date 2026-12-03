@@ -1,4 +1,4 @@
-"""按上游模型 / 渠道类型 / ID 批量启用或禁用渠道。"""
+"""按上游模型、渠道类型、ID、渠道名或模型名批量启停渠道。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .api_client import NewAPIClient, authenticate_client
-from .channel_batch_delete import parse_channel_delete_rows
+from .channel_batch_delete import find_channel_matches, parse_channel_delete_rows
 from .channel_types import get_channel_types, resolve_channel_type
 from .duplicate_checker import build_existing_index, channel_name_group
 
@@ -349,7 +349,8 @@ def _run_channel_status_by_name(
 
     existing = client.list_all_channels()
     index = build_existing_index(existing)
-    seen_pairs: set[tuple[str, str]] = set()
+    seen_inputs: set[tuple[str, str]] = set()
+    seen_ids: set[int] = set()
     result = BatchStatusResult(
         total=len(rows),
         dry_run=dry_run,
@@ -367,20 +368,20 @@ def _run_channel_status_by_name(
     for index_no, row in enumerate(rows, start=1):
         name = str(row.get("名称") or "").strip()
         group = str(row.get("分组") or "").strip()
-        if not name or not group:
+        if not name:
             result.failed_count += 1
             result.items.append(
                 {
                     "index": index_no,
                     "name": name or f"row-{index_no}",
                     "success": False,
-                    "message": "名称或分组不能为空",
+                    "message": "渠道名或模型名不能为空",
                 }
             )
             continue
 
         pair = channel_name_group(name, group)
-        if pair in seen_pairs:
+        if pair in seen_inputs:
             result.skipped_count += 1
             result.items.append(
                 {
@@ -393,10 +394,10 @@ def _run_channel_status_by_name(
                 }
             )
             continue
-        seen_pairs.add(pair)
+        seen_inputs.add(pair)
 
-        matched = index.get(pair)
-        if not matched or matched.get("id") is None:
+        matches, match_by = find_channel_matches(row, existing, index)
+        if not matches:
             result.skipped_count += 1
             result.items.append(
                 {
@@ -405,41 +406,48 @@ def _run_channel_status_by_name(
                     "group": group,
                     "success": True,
                     "skipped": True,
-                    "message": f"未找到匹配渠道（{name} / {group}）",
+                    "message": f"未找到匹配渠道或模型（{name}{f' / {group}' if group else ''}）",
                 }
             )
             continue
 
-        snap = _channel_snapshot(matched)
-        channel_id = snap["target_id"]
-        result.matched_count += 1
-        already_target = snap["current_status"] == target_status
-        item = {
-            "index": index_no,
-            "name": snap["name"],
-            "group": snap["group"],
-            "success": True,
-            "preview": dry_run,
-            "target_id": channel_id,
-            "current_status": snap["current_status"],
-            "status_label": snap["status_label"],
-            "enabled": snap["enabled"],
-            "target_status": target_status,
-            "skipped": already_target,
-            "message": (
-                f"已是目标状态（{snap['status_label']}），将跳过"
-                if already_target
-                else (
-                    f"{'将' if dry_run else '已'}{action_label}渠道 ID={channel_id}"
-                    f"（{snap['name']} / {snap['group'] or '-'}）；当前{snap['status_label']}"
-                )
-            ),
-        }
-        result.items.append(item)
-        if already_target:
-            result.skipped_count += 1
-        else:
-            to_update.append(item)
+        for matched in matches:
+            snap = _channel_snapshot(matched)
+            channel_id = snap["target_id"]
+            if channel_id in seen_ids:
+                result.skipped_count += 1
+                continue
+            seen_ids.add(channel_id)
+            result.matched_count += 1
+            already_target = snap["current_status"] == target_status
+            item = {
+                "index": index_no,
+                "name": snap["name"],
+                "group": snap["group"],
+                "success": True,
+                "preview": dry_run,
+                "target_id": channel_id,
+                "current_status": snap["current_status"],
+                "status_label": snap["status_label"],
+                "enabled": snap["enabled"],
+                "target_status": target_status,
+                "matched_by": match_by,
+                "query": name,
+                "skipped": already_target,
+                "message": (
+                    f"已是目标状态（{snap['status_label']}），将跳过"
+                    if already_target
+                    else (
+                        f"{'将' if dry_run else '已'}{action_label}渠道 ID={channel_id}"
+                        f"（{snap['name']} / {snap['group'] or '-'}）；当前{snap['status_label']}"
+                    )
+                ),
+            }
+            result.items.append(item)
+            if already_target:
+                result.skipped_count += 1
+            else:
+                to_update.append(item)
 
     if dry_run or not to_update:
         return result
