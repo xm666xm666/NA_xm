@@ -160,7 +160,7 @@
           <span class="na-spinner" aria-hidden="true"></span>
           <span class="na-btn-label">继续补全缺失项</span>
         </button>
-        <button type="button" class="na-btn na-btn-secondary" id="btnAnalyze" disabled title="对照所选总览与余额表；按当前卫生策略判定不用/不常用与宽限">
+        <button type="button" class="na-btn na-btn-secondary" id="btnAnalyze" disabled title="先实时采集当前 NA 渠道、令牌及上游数据，再对照余额表生成建议；不读取历史总览">
           <span class="na-spinner" aria-hidden="true"></span>
           <span class="na-btn-label">智能分析</span>
         </button>
@@ -385,7 +385,6 @@
       fileReady = Boolean(selectedFile("selOverview"));
       analysisReady = Boolean(selectedFile("selAnalysis"));
       $("btnDownload").disabled = !fileReady;
-      $("btnAnalyze").disabled = !fileReady;
       $("btnDownloadAnalysis").disabled = !analysisReady;
       updateFillAvailability();
       await loadFillSourceStatus();
@@ -995,7 +994,7 @@
         fileReady = Boolean(selectedFile("selOverview"));
         analysisReady = !!info.analysis_exists;
         $("btnDownload").disabled = !fileReady;
-        $("btnAnalyze").disabled = !fileReady;
+        $("btnAnalyze").disabled = false;
         $("btnExportChannels").disabled = !fileReady;
         $("btnExportTokens").disabled = !fileReady;
         $("btnDownloadAnalysis").disabled = !analysisReady;
@@ -1014,8 +1013,8 @@
         } else {
           $("excelNameHint").textContent = "excel/ai网关令牌及渠道列表_一表总览_年月日时分秒.xlsx";
           $("fileMeta").textContent = bits.length
-            ? `尚未生成总览。生成时将按所选盘点/上游文件提取，并默认获取渠道密钥。`
-            : "尚未生成总览。请先在盘点、上游各采集一份，或配置 env 后由本页现场采集缺的一侧。";
+            ? "尚未生成总览。生成时将实时采集当前数据，并默认获取渠道密钥。"
+            : "尚未生成总览。请配置 env 与上游凭证后实时采集。";
           renderSheets({});
         }
         applyKeyStatus(info.key_status);
@@ -1029,9 +1028,7 @@
           $("analysisMeta").textContent =
             `最新分析：${info.analysis_file} · 建议处置 ${ (info.analysis_summary && info.analysis_summary.actions) || 0 } 条 · 已禁用建议 ${ (info.analysis_summary && info.analysis_summary.disabled_actions) || 0 } 条`;
         } else {
-          $("analysisMeta").textContent = fileReady
-            ? "尚未生成智能分析表。点「智能分析」对照上下游密钥过期/未接入情况。"
-            : "";
+          $("analysisMeta").textContent = "尚未生成智能分析表。点「智能分析」会先实时采集当前数据，再对照上下游密钥过期/未接入情况。";
         }
       } catch (e) {
         addLog("读取文件信息失败: " + (e.message || e), "warn");
@@ -1197,18 +1194,39 @@
     });
 
     $("btnAnalyze").addEventListener("click", async () => {
-      const overview = selectedFile("selOverview");
-      if (!overview) {
-        NAUi.showBanner("userBanner", "请选择总览文件后再分析，不会静默取最新一份", "warn");
-        return;
-      }
       const btn = $("btnAnalyze");
       openLog();
       setLoading(btn, true);
       $("btnDownloadAnalysis").disabled = true;
-      NAUi.showBanner("userBanner", "正在对照上下游密钥与部署…", "info");
-      addLog("开始智能分析：下游无上游 · 上游无下游 · 环境覆盖 · 令牌对照 · 渠道余额（无文件则跳过）");
       try {
+        await loadEnvSites();
+        let sites = payloadSites();
+        if (sites.length > 0) {
+          const ready = await ensureKeyAuth(sites, { confirmLabel: "确认并分析" });
+          if (ready === null) {
+            addLog("已取消智能分析", "warn");
+            return;
+          }
+          sites = ready;
+        }
+        NAUi.showBanner("userBanner", "正在实时采集当前 NA 渠道、令牌及上游数据…", "info");
+        addLog(`智能分析第 1 步：实时采集（不读取历史总览）→ 已选环境 ${selectedSiteNames().join("、") || "无"}`);
+        const collectResp = await fetch("/api/overview/collect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ include_keys: true, sites, site_envs: [...selectedEnvs] }),
+        });
+        const collectData = await collectResp.json();
+        const collectPack = collectData.data || {};
+        logCollectPack(collectPack);
+        if (!collectResp.ok || !collectPack.file) throw new Error(collectData.message || `实时采集失败：HTTP ${collectResp.status}`);
+        const overview = String(collectPack.file).replace(/\\/g, "/").split("/").pop();
+        if (!overview) throw new Error("实时采集未返回总览文件，已停止分析");
+        renderSheets(collectPack.summary?.sheets);
+        applyKeyStatus(collectPack.key_status);
+
+        NAUi.showBanner("userBanner", "实时采集完成，正在对照当前上下游密钥与部署…", "info");
+        addLog(`智能分析第 2 步：分析 ${overview}（下游无上游 · 上游无下游 · 环境覆盖 · 令牌对照 · 渠道余额）`);
         const analyzeBody = { source_overview: overview };
         if (selectedFile("selBalance")) analyzeBody.source_balance = selectedFile("selBalance");
         const resp = await fetch("/api/overview/analyze", {
@@ -1234,7 +1252,7 @@
         await refreshInfo();
         await loadArtifactSelects({ overview, analysis: pack.file });
         await loadHygieneActions(pack.file);
-        NAUi.notifyArtifactsChanged(["analysis"]);
+        NAUi.notifyArtifactsChanged(["overview", "analysis"]);
       } catch (e) {
         addLog(String(e.message || e), "warn");
         NAUi.showBanner("userBanner", String(e.message || e), "err");
@@ -1281,7 +1299,6 @@
       applyFillSourceExclusivity("selOverview");
       fileReady = Boolean(selectedFile("selOverview"));
       $("btnDownload").disabled = !fileReady;
-      $("btnAnalyze").disabled = !fileReady;
       $("btnExportChannels").disabled = !fileReady;
       $("btnExportTokens").disabled = !fileReady;
     });
