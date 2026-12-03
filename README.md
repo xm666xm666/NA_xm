@@ -821,13 +821,12 @@ Excel **项目方**列按控制台约定写成 `项目名-负责人`（从 IAM `
 
 ### 流程 J：一表总览（网关 + 两侧上游）
 
-1. 配好 `env/sites.json` 的**已配置站点**（数据汇总用）以及 `upstream.volc` / `upstream.azure`（上游信息用）。若 `excel/` 里已有数据汇总、上游信息结果，也可直接进第 2 步
-2. 顶栏 **一表总览** → 在产物下拉中确认要用的网关/上游文件（默认最新）→ 在同步范围中勾选要采集/补密钥的环境站点（默认 `test` / `uat` / `prod`，可增选自定义站点）→ **一键生成总览表**
-3. **已有文件则提取，没有才连网**：
-   - 网关：`ai网关令牌及渠道列表_时间戳.xlsx` 与以往总览里，取**文件名时间戳最新**一份
-   - 火山云 / Azure：汇总表、分厂商表、以往总览里，取时间戳最新且该工作表有数据的一份
-   - 同名前缀多份（如 `_20260825100000` 与 `_20260825120000`）**永远取数字更大的那份**，不以资源管理器里的修改时间为准
-   - 某一侧完全没有可提取文件时，才现场采集该侧
+1. 配好 `env/sites.json` 的**已配置站点**（数据汇总用）以及 `upstream.volc` / `upstream.azure`（上游信息用）。
+2. 顶栏 **一表总览** → 在同步范围中勾选要采集/补密钥的环境站点（默认 `test` / `uat` / `prod`，可增选自定义站点）→ **一键生成总览表**。生成过程不读取盘点表、上游表或历史总览，页面中的历史文件只用于下载、补全和分析。
+3. **每次全部实时采集**：
+   - 网关：按已勾选环境实时拉取渠道、令牌及密钥
+   - 火山云 / Azure：每次均使用上游凭证重新采集，不读取历史 Excel；火山 API Key 也不从历史令牌参考表补入
+   - 任一侧采集失败只记录警告，不静默回退旧表；全部无数据时返回错误
    - **已选站点获取渠道密钥**（需 Root + 二次验证）。工作台已认证或已预置 `totp_secret` 时不再弹审查窗；仅缺码站点要 30 秒临时码
    - 拉密钥会一直请求直到上游 **429** 再停。详细日志会写出每站「已获取 / 仍缺」。等窗口恢复后点 **「继续补全缺失项」**（只改最新一份总览，不改数据汇总网关汇总）
 4. 每次仍写入**新的** `excel/ai网关令牌及渠道列表_一表总览_时间戳.xlsx`，不覆盖数据汇总、上游信息原文件
@@ -1805,18 +1804,14 @@ Azure OpenAI 账号在门户 **标记（Tags）** 里约定一条：
 | 首页 | 工作表 **`总览`**：分类 / 工作表名 / 行数 / 说明 |
 | 网关部分 | 与数据汇总相同：`test-渠道管理`、`test-令牌管理`、uat/prod 对应表、`重复模型`、`重复模型相关令牌`（含 **密钥** 列） |
 | 上游部分 | 工作表 **`火山云`**、**`Azure OpenAI`**（列与单独导出一致，含 Azure「项目」「负责人」，**最后一列为部署时间**；表头可筛选、首行冻结） |
-| 来源 | **已有文件则提取**：数据汇总网关汇总、上游文件、以往总览。某一侧没有可提取文件时才连网 |
-| 怎么比新旧 | 看文件名末尾 `YYYYMMDDHHmmss`，数字更大的为准；**不看**文件修改时间。例：`…_20260825100000.xlsx` 与 `…_20260825120000.xlsx` → 取 `120000` 那份 |
-| 网关取哪份 | `ai网关令牌及渠道列表_时间戳.xlsx` 与以往总览之间取时间戳最新（数据汇总「最新网关」本身不含带 `_一表总览_` 的文件） |
-| 火山云取哪份 | `上游信息_汇总_*`、`上游信息_火山云_*`、以往总览中，时间戳最新且工作表 `火山云` 有数据的一份 |
-| Azure 取哪份 | `上游信息_汇总_*`、`上游信息_Azure_*`、以往总览中，时间戳最新且工作表 `Azure OpenAI` 有数据的一份 |
-| 渠道密钥 | **默认获取**已配置站点渠道密钥。已有表密钥已齐则只提取、不再连网拉密钥；缺的再按会话/TOTP 补拉（工作台已认证则不弹审查窗）。需 Root，`env/sites.json` 可预置 `totp_secret` |
+| 来源 | **每次全部实时拉取**：网关来自勾选 NA 环境，火山云与 Azure 来自上游凭证；不读取数据汇总、上游文件或历史总览 |
+| 渠道密钥 | **默认实时获取**已配置站点渠道密钥。缺的按会话/TOTP 补拉（工作台已认证则不弹审查窗）。需 Root，`env/sites.json` 可预置 `totp_secret` |
 | 429 / 继续补全 | 拉密钥直到上游 429 再停。页面「继续补全缺失项」可用**盘点表或总览表**二选一作为来源，且不能同时选择；总览回写总览，盘点回写盘点。只要选中一个来源即可点击；页面会自动识别**空密钥**和**空近一月活跃**，密钥已齐时仍可点击补近一月活跃。详细日志按环境写 `密钥 已获取/总数，仍缺 n` |
-| 现场采集 | 仅缺的一侧连网。NA 来自 `env/sites.json`；上游来自 `upstream.volc` / `upstream.azure` |
+| 现场采集 | 每次三侧均连网。NA 来自 `env/sites.json`；上游来自 `upstream.volc` / `upstream.azure` |
 | 智能分析 | 见下一节。点「智能分析」读**所选**总览（须传文件 id）；若有所选/最新 `渠道余额_时间戳.xlsx` 则判定不用/不常用，并按模型评估近一月活跃。余额表没有该列时回读总览渠道管理表。宽限期与用量阈值由卫生策略决定。写入独立的 `excel/智能分析表格_时间戳.xlsx`，不覆盖总览、不改网关。页内 **分析建议** 可筛选、全选/反选后预禁用；**已禁用建议** 可按同一源文件重新启用。Excel 里 `建议处置` 只含未禁用项；已禁用在 `已禁用建议`；再右侧 `批量禁用` 按站点给出粘贴列；多渠道令牌只禁不用的那条渠道 |
-| 回退 | 现场仍失败且没有可提取文件时，该侧表为空；其它侧仍写入 |
+| 失败处理 | 某一侧实时采集失败时该侧表为空，其它侧仍写入；不回退历史表。全部无数据时返回错误 |
 
-按钮：**一键生成总览表** →（密钥未齐时）**继续补全缺失项** → **智能分析** → 页内建议表 **全选 / 反选** → **按勾选预禁用**（或仍「下载分析表」复制 `批量禁用` 列）。需要恢复时，在 **已禁用建议** 中勾选后点 **按勾选重新启用**。生成/分析/下载均须指定产物文件。接口：`POST /api/overview/collect`（可选 `source_summary` / `source_upstream`）、`POST /api/overview/fill-keys`、`POST /api/overview/analyze`（须 `source_overview` 或 `source`）、`GET /api/overview/info|download`、`GET /api/overview/analyze/download`、`GET /api/hygiene/actions`、`POST /api/hygiene/preview-disable`、`POST /api/hygiene/confirm-disable`、`POST /api/hygiene/preview-enable`、`POST /api/hygiene/confirm-enable`。
+按钮：**一键生成总览表** →（密钥未齐时）**继续补全缺失项** → **智能分析** → 页内建议表 **全选 / 反选** → **按勾选预禁用**（或仍「下载分析表」复制 `批量禁用` 列）。需要恢复时，在 **已禁用建议** 中勾选后点 **按勾选重新启用**。生成始终实时采集；分析/下载须指定产物文件。接口：`POST /api/overview/collect`、`POST /api/overview/fill-keys`、`POST /api/overview/analyze`（须 `source_overview` 或 `source`）、`GET /api/overview/info|download`、`GET /api/overview/analyze/download`、`GET /api/hygiene/actions`、`POST /api/hygiene/preview-disable`、`POST /api/hygiene/confirm-disable`、`POST /api/hygiene/preview-enable`、`POST /api/hygiene/confirm-enable`。
 
 实现：`batch/lib/overview_exporter.py`（选文件）、`batch/lib/overview_analyzer.py`（智能分析）、`batch/lib/hygiene_policy.py`（策略）、`batch/lib/hygiene_actions.py`（页内禁用 / 重新启用）、`batch/lib/data_summary.py` 的 `scan_channel_key_status` / `fill_missing_channel_keys`。
 
@@ -2798,8 +2793,8 @@ python agent/tests/test_pipeline_runner.py
 
 | 方法 | 路径 | 说明 |
 | ---- | ---- | ---- |
-| `GET` | `/api/overview/info` | 最新总览摘要；`sources` 为将要提取的文件名；`key_status` 为已配置站点密钥已获取/仍缺；`analysis_exists` / `analysis_file` / `analysis_summary` 为最新智能分析；`latest_balance` 为将纳入的渠道余额文件（没有则为空，用量不识别） |
-| `POST` | `/api/overview/collect` | 已有数据汇总、上游信息/总览则按时间戳最新提取；可传 `source_summary` / `source_upstream` 指定文件。**默认含渠道密钥**（`include_keys` 默认 true）。缺密钥时按会话/TOTP 补拉。写入新的 `excel/ai网关令牌及渠道列表_一表总览_*.xlsx` |
+| `GET` | `/api/overview/info` | 最新总览摘要；`key_status` 为已配置站点密钥已获取/仍缺；`analysis_exists` / `analysis_file` / `analysis_summary` 为最新智能分析；`latest_balance` 为将纳入的渠道余额文件（没有则为空，用量不识别） |
+| `POST` | `/api/overview/collect` | 始终实时拉取 NA 网关、火山云与 Azure，忽略历史文件参数且不回退旧表。**默认含渠道密钥**（`include_keys` 默认 true）。缺密钥时按会话/TOTP 补拉。写入新的 `excel/ai网关令牌及渠道列表_一表总览_*.xlsx` |
 | `POST` | `/api/overview/fill-keys` | 对**所选总览或盘点表**补全 **1 个**环境的空密钥和空近一月活跃（应对 429）；`source` + `source_kind=summary\|overview`。不改另一来源、不改分析表 |
 | `GET` | `/api/overview/fill-source-status` | 读取**所选总览或盘点表**的缺失状态，返回各环境密钥与近一月活跃已填/仍缺 |
 | `POST` | `/api/overview/analyze` | **必须**传 `source_overview` 或 `source`（所选总览文件名）；仅当 `allow_latest=1` 时才回退到最新一份。对照上下游密钥/部署；有渠道余额表则判定不用/不常用。宽限期与阈值读卫生策略。写入新的 `excel/智能分析表格_*.xlsx`（不覆盖总览）。无总览时返回错误 |

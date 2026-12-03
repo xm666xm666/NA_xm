@@ -1878,7 +1878,7 @@ def _resolve_volc_credentials(body: dict[str, Any]) -> tuple[str, str, str]:
     return ak, sk, region
 
 
-def _run_volc_collect(body: dict[str, Any]) -> tuple[Any, str]:
+def _run_volc_collect(body: dict[str, Any], *, use_real_token_reference: bool = True) -> tuple[Any, str]:
     """采集火山云。成功返回 (stats, "")，失败返回 (None, message)。"""
     ak, sk, region = _resolve_volc_credentials(body)
     if not ak or not sk:
@@ -1893,7 +1893,7 @@ def _run_volc_collect(body: dict[str, Any]) -> tuple[Any, str]:
         include_api_keys = True
     real_token_by_ep: dict = {}
     real_token_file = ""
-    if include_api_keys:
+    if include_api_keys and use_real_token_reference:
         real_path = BATCH["find_real_token_reference"](NEW_DIR / "excel")
         if real_path is not None:
             real_token_by_ep = BATCH["load_real_tokens_by_deploy_id"](real_path)
@@ -3551,7 +3551,7 @@ def api_overview_info():
                 "analysis_summary": analysis_stats,
                 "latest_balance": _rel_to_root(balance_path) if balance_path else "",
                 "latest_balance_filename": balance_path.name if balance_path else "",
-                "note": "test/uat/prod 默认获取渠道密钥。已有③⑤或总览文件按时间戳提取；缺密钥或遇 429 可继续补全。智能分析会读取最新渠道余额表；没有则不识别用量。",
+                "note": "生成总览始终实时拉取 NA 网关、火山云与 Azure，不读取历史表。缺密钥或遇 429 可继续补全；智能分析会读取所选渠道余额表。",
             },
         }
     )
@@ -3559,7 +3559,7 @@ def api_overview_info():
 
 @app.post("/api/overview/collect")
 def api_overview_collect():
-    """已有文件则提取；test/uat/prod 默认含密钥。缺密钥时按站点补拉，遇 429 可再点继续补全。"""
+    """始终实时拉取网关与两侧上游，不复用任何历史 Excel。"""
     _ensure_batch()
     body = request.get_json(silent=True) or {}
     include_keys = _overview_include_keys(body)
@@ -3572,57 +3572,27 @@ def api_overview_collect():
     volc_err = ""
     azure_err = ""
     key_fills: list[dict[str, Any]] = []
-    source_summary = _optional_source_excel(body.get("source_summary"))
-    source_upstream = _optional_source_excel(body.get("source_upstream"))
+    gateway_path, gw_err, gw_stats = _collect_gateway_workbook(body)
+    if gateway_path and gateway_path.name.startswith("_overview_gw_"):
+        tmp_gateway = gateway_path
+    if not gateway_path and gw_err:
+        warnings.append(gw_err)
 
-    if source_summary:
-        gateway_path = source_summary
-        warnings.append(f"网关已按所选文件提取：{gateway_path.name}")
-    else:
-        gateway_path = BATCH["resolve_gateway_source"](NEW_DIR)
-        if gateway_path:
-            warnings.append(f"网关已从已有文件提取（时间戳最新）：{gateway_path.name}")
-        else:
-            gateway_path, gw_err, gw_stats = _collect_gateway_workbook(body)
-            if gateway_path and gateway_path.name.startswith("_overview_gw_"):
-                tmp_gateway = gateway_path
-            if not gateway_path and gw_err:
-                warnings.append(gw_err)
+    volc_stats, volc_err = _run_volc_collect(body, use_real_token_reference=False)
+    volc_rows = list(getattr(volc_stats, "rows", None) or []) if volc_stats is not None else []
+    if volc_err:
+        warnings.append(f"火山现场采集：{volc_err}")
 
-    if source_upstream:
-        volc_rows = BATCH["resolve_volc_rows"](NEW_DIR, source=source_upstream)
-        azure_rows = BATCH["resolve_azure_rows"](NEW_DIR, source=source_upstream)
-        warnings.append(f"上游已按所选文件提取：{source_upstream.name}")
-    else:
-        volc_rows = BATCH["resolve_volc_rows"](NEW_DIR)
-        if volc_rows:
-            warnings.append("火山云已从已有 Excel 提取（时间戳最新）")
-        else:
-            volc_stats, volc_err = _run_volc_collect(body)
-            volc_live = list(getattr(volc_stats, "rows", None) or []) if volc_stats is not None else []
-            if volc_err:
-                warnings.append(f"火山现场采集：{volc_err}")
-            volc_rows = BATCH["resolve_volc_rows"](NEW_DIR, volc_live or None)
-            if not volc_live and volc_rows:
-                warnings.append("火山云已改用最新上游 Excel")
-
-        azure_rows = BATCH["resolve_azure_rows"](NEW_DIR)
-        if azure_rows:
-            warnings.append("Azure OpenAI 已从已有 Excel 提取（时间戳最新）")
-        else:
-            azure_stats, azure_err = _run_azure_collect(body)
-            azure_live = list(getattr(azure_stats, "rows", None) or []) if azure_stats is not None else []
-            if azure_err:
-                warnings.append(f"Azure 现场采集：{azure_err}")
-            azure_rows = BATCH["resolve_azure_rows"](NEW_DIR, azure_live or None)
-            if not azure_live and azure_rows:
-                warnings.append("Azure OpenAI 已改用最新上游 Excel")
+    azure_stats, azure_err = _run_azure_collect(body)
+    azure_rows = list(getattr(azure_stats, "rows", None) or []) if azure_stats is not None else []
+    if azure_err:
+        warnings.append(f"Azure 现场采集：{azure_err}")
 
     if not gateway_path and not volc_rows and not azure_rows:
         return jsonify(
             {
                 "success": False,
-                "message": "没有可写入的数据。请先配置 env/sites.json 与上游凭证，或先在③⑤各采集一份。",
+                "message": "实时采集未获得数据。请检查所选 NA 环境、站点登录状态及火山云/Azure 上游凭证。",
                 "data": {"errors": warnings},
             }
         ), 400

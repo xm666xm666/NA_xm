@@ -125,8 +125,8 @@
       <h1>卫生<em>清理</em></h1>
       <p class="na-subtitle">
         <span class="na-badge"><span class="na-badge-dot"></span>卫生</span>
-        选择盘点表与上游表生成总览，再对照分析建议勾选预禁用或重新启用。
-        不会静默改用另一份 Excel。宽限期内默认暂缓，须勾选「仍要执行」。
+        生成总览始终实时拉取 NA 网关、火山云与 Azure，不读取历史表。
+        宽限期内默认暂缓，须勾选「仍要执行」。
       </p>
       <p class="na-hint" style="margin-top:0.5rem">
         导出：<span class="na-file-chip" id="excelNameHint">excel/ai网关令牌及渠道列表_一表总览_年月日时分秒.xlsx</span>
@@ -136,14 +136,13 @@
     <section class="na-panel na-panel-static na-animate-in">
       <h2>同步范围</h2>
       <p class="na-hint">
-        请在下方<strong>明确选择</strong>盘点表、上游表、总览与分析表。未选择时不会静默取最新一份。
+        一键生成始终实时拉取，不使用下方任何历史文件；其他操作仍需<strong>明确选择</strong>对应文件。
         继续补全只认<strong>盘点表或总览表</strong>其中一个来源，两个不能同时选择。
         test / uat / prod 默认拉渠道密钥（需 Root + 二次验证）。
         分析按当前卫生策略判定不用 / 不常用 / 新部署宽限。建议表在页内勾选即可预禁用；已禁用建议可按同一源文件重新启用。
       </p>
       <div class="na-file-grid">
         <label class="na-field"><span class="na-field-label">盘点表（网关）</span><div class="na-select-wrap"><select id="selSummary" class="na-select"></select><span class="na-select-chevron" aria-hidden="true"></span></div></label>
-        <label class="na-field"><span class="na-field-label">上游表</span><div class="na-select-wrap"><select id="selUpstream" class="na-select"></select><span class="na-select-chevron" aria-hidden="true"></span></div></label>
         <label class="na-field"><span class="na-field-label">总览表</span><div class="na-select-wrap"><select id="selOverview" class="na-select"></select><span class="na-select-chevron" aria-hidden="true"></span></div></label>
         <label class="na-field"><span class="na-field-label">分析表</span><div class="na-select-wrap"><select id="selAnalysis" class="na-select"></select><span class="na-select-chevron" aria-hidden="true"></span></div></label>
         <label class="na-field"><span class="na-field-label">渠道余额</span><div class="na-select-wrap"><select id="selBalance" class="na-select"></select><span class="na-select-chevron" aria-hidden="true"></span></div></label>
@@ -367,15 +366,13 @@
     }
 
     async function loadArtifactSelects(preferred) {
-      const [summary, upstream, overview, analysis, balance] = await Promise.all([
+      const [summary, overview, analysis, balance] = await Promise.all([
         loadArtifactKind("summary"),
-        loadArtifactKind("upstream"),
         loadArtifactKind("overview"),
         loadArtifactKind("analysis"),
         loadArtifactKind("balance"),
       ]);
       fillSelect("selSummary", summary, preferred && preferred.summary);
-      fillSelect("selUpstream", upstream, preferred && preferred.upstream);
       fillSelect("selOverview", overview, preferred && preferred.overview);
       fillSelect("selAnalysis", analysis, preferred && preferred.analysis);
       fillSelect("selBalance", balance, preferred && preferred.balance);
@@ -969,20 +966,11 @@
         $("btnExportTokens").disabled = !fileReady;
         $("btnDownloadAnalysis").disabled = !analysisReady;
         renderInfoChips(info.env_sites && info.env_sites.length ? info.env_sites.map((e) => `NA · ${e}`) : ["未配置 env 站点"]);
-        const src = info.sources || {};
-        const bits = [];
-        if (src.gateway) bits.push("网关 " + src.gateway);
-        if (src.volc) bits.push("火山 " + src.volc);
-        if (src.azure) bits.push("Azure " + src.azure);
         const selectedNames = selectedSiteNames();
         const selectedHint = selectedNames.length
           ? `已选择 ${selectedNames.length} 个环境：${selectedNames.join("、")}`
-          : "未选择环境，仅提取已有文件";
-        $("cfgHint").textContent = bits.length
-          ? `将按上方所选盘点/上游文件提取：${bits.join("；")}。${selectedHint}。`
-          : (selectedNames.length
-            ? `未检测到已有表，将现场采集并获取密钥：${selectedNames.join("、")}。`
-            : "未选择环境。可从已有文件提取；若需要现场采集，请先勾选环境。");
+          : "未选择 NA 环境，网关部分将为空；火山云与 Azure 仍会实时采集";
+        $("cfgHint").textContent = `每次生成均实时拉取，不读取历史表。${selectedHint}。`;
         if (info.filename) {
           $("excelNameHint").textContent = info.path || (`excel/${info.filename}`);
           const s = info.summary || {};
@@ -1055,14 +1043,7 @@
       try {
         await loadEnvSites();
         let sites = payloadSites();
-        const infoResp = await fetch("/api/overview/info");
-        const preview = (await infoResp.json()).data || {};
-        const sourceComplete = !!(preview.source_key_status && preview.source_key_status.complete);
-        const needAuth = sites.length > 0 && !sourceComplete;
-        if (sourceComplete) {
-          addLog("已有网关表密钥已齐，生成时只提取文件，不再连网拉密钥", "ok");
-        }
-        if (needAuth) {
+        if (sites.length > 0) {
           const ready = await ensureKeyAuth(sites, { confirmLabel: "确认并生成" });
           if (ready === null) {
             addLog("已取消生成总览", "warn");
@@ -1070,11 +1051,9 @@
           }
           sites = ready;
         }
-        NAUi.showBanner("userBanner", "正在生成总览表（提取已有文件 / 缺侧采集 / 默认获取密钥）…", "info");
-        addLog(`开始：按所选盘点/上游文件提取 → 已选环境 ${selectedSiteNames().join("、") || "无"} → 缺的一侧再现场采集`);
+        NAUi.showBanner("userBanner", "正在实时拉取 NA 网关、火山云、Azure 并生成总览表…", "info");
+        addLog(`开始：实时拉取全部数据（不读取历史表）→ 已选环境 ${selectedSiteNames().join("、") || "无"}`);
         const collectBody = { include_keys: true, sites, site_envs: [...selectedEnvs] };
-        if (selectedFile("selSummary")) collectBody.source_summary = selectedFile("selSummary");
-        if (selectedFile("selUpstream")) collectBody.source_upstream = selectedFile("selUpstream");
         const resp = await fetch("/api/overview/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
