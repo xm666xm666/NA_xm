@@ -226,6 +226,23 @@
     const triggerWasDisabled = trigger?.disabled;
     const cancelLabel = opts.cancelLabel || "取消";
     let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (trigger) {
+        trigger.disabled = controller.signal.aborted ? false : triggerWasDisabled;
+        trigger.classList?.remove("loading");
+        trigger.removeAttribute?.("aria-busy");
+      }
+      if (cancelButton) {
+        cancelButton.hidden = true;
+        cancelButton.disabled = false;
+        cancelButton.textContent = "取消下载";
+        cancelButton.title = "中止正在进行的文件下载";
+        cancelButton.setAttribute("aria-label", "取消下载");
+        cancelButton.onclick = null;
+      }
+    };
     if (trigger) trigger.disabled = true;
     if (cancelButton) {
       cancelButton.hidden = false;
@@ -237,6 +254,7 @@
         cancelButton.disabled = true;
         cancelButton.textContent = "正在取消…";
         controller.abort();
+        finish();
       };
     }
     const throwIfCancelled = () => {
@@ -254,19 +272,7 @@
           throw error;
         }
       },
-      finish() {
-        if (finished) return;
-        finished = true;
-        if (trigger) trigger.disabled = triggerWasDisabled;
-        if (cancelButton) {
-          cancelButton.hidden = true;
-          cancelButton.disabled = false;
-          cancelButton.textContent = "取消下载";
-          cancelButton.title = "中止正在进行的文件下载";
-          cancelButton.setAttribute("aria-label", "取消下载");
-          cancelButton.onclick = null;
-        }
-      },
+      finish,
     };
   }
 

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/na-theme.css?v=art-1" />
   <link rel="stylesheet" href="/static/na-components.css?v=art-1" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=download-cancel-2"></script>
+  <script src="/static/na-ui.js?v=download-cancel-3"></script>
   <script src="/static/auth-shell.js?v=web-5"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -660,6 +660,7 @@
           body: JSON.stringify(credPayload()),
         });
         const data = await readJson(resp);
+        operation.throwIfCancelled();
         if (!resp.ok || !data.success) throw new Error(data.message || `HTTP ${resp.status}`);
         const pack = data.data || {};
         fillTable($("dayTable"), pack.preview_day || [], pack.headers || VOLC_HEADERS);
@@ -712,6 +713,7 @@
           body: JSON.stringify(azurePayload()),
         });
         const data = await readJson(resp);
+        operation.throwIfCancelled();
         if (!resp.ok || !data.success) throw new Error(data.message || `HTTP ${resp.status}`);
         const pack = data.data || {};
         fillTable($("azDayTable"), pack.preview_day || [], pack.headers || AZURE_HEADERS);
@@ -782,6 +784,7 @@
           body: JSON.stringify(allPayload()),
         });
         const data = await readJson(resp);
+        operation.throwIfCancelled();
         const pack = data.data || {};
         if (!resp.ok || !pack.file) throw new Error(data.message || `HTTP ${resp.status}`);
         fillTable($("allVolcDayTable"), pack.preview_volc_day || [], pack.headers_volc || VOLC_HEADERS);

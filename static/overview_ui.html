@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/na-theme.css?v=auth-1" />
   <link rel="stylesheet" href="/static/na-components.css?v=auth-1" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=download-cancel-2"></script>
+  <script src="/static/na-ui.js?v=download-cancel-3"></script>
   <script src="/static/auth-shell.js?v=web-5"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -1092,6 +1092,7 @@
           body: JSON.stringify(collectBody),
         });
         const data = await resp.json();
+        operation.throwIfCancelled();
         const pack = data.data || {};
         logCollectPack(pack);
         if (!resp.ok || !pack.file) throw new Error(data.message || `HTTP ${resp.status}`);
@@ -1160,6 +1161,7 @@
               body: JSON.stringify({ sites: [site], site_envs: [site.env], source: fillSource.file, source_kind: fillSource.kind }),
             });
             const data = await resp.json();
+            operation.throwIfCancelled();
             (data.data?.warnings || []).forEach((w) => addLog(`[${envLabel}] ${w}`, "warn"));
             addLog(data.message || (data.success ? "补全完成" : "补全失败"), data.success ? "ok" : "warn");
             if (data.data?.key_status) {
@@ -1225,6 +1227,7 @@
           body: JSON.stringify({ include_keys: true, sites, site_envs: [...selectedEnvs] }),
         });
         const collectData = await collectResp.json();
+        operation.throwIfCancelled();
         const collectPack = collectData.data || {};
         logCollectPack(collectPack);
         if (!collectResp.ok || !collectPack.file) throw new Error(collectData.message || `实时采集失败：HTTP ${collectResp.status}`);
@@ -1243,6 +1246,7 @@
           body: JSON.stringify(analyzeBody),
         });
         const data = await resp.json();
+        operation.throwIfCancelled();
         const pack = data.data || {};
         const stats = pack.stats || {};
         addLog(

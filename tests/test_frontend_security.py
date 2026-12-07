@@ -162,6 +162,10 @@ vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
     throw new Error("Generation cancel button was not shown");
   }
   cancel.onclick();
+  if (trigger.disabled) throw new Error("Cancellation must restore the generation button immediately");
+  if (!cancel.hidden || cancel.disabled || cancel.onclick !== null) {
+    throw new Error("Cancellation must dismiss the cancel button before any refresh request");
+  }
   let cancelled = null;
   try { await pending; } catch (error) { cancelled = error; }
   if (!requestSignal?.aborted) throw new Error("Generation request was not aborted");
