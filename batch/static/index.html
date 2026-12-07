@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/na-components.css?v=art-1" />
   <link rel="stylesheet" href="/static/na-legacy-bridge.css" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=art-1"></script>
+  <script src="/static/na-ui.js?v=download-cancel-1"></script>
   <script src="/static/auth-shell.js?v=web-1"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -4080,10 +4080,10 @@ sample-azure-test
 
     $('btnDownloadLogs').addEventListener('click', async () => {
       try {
-        const name = await NAUi.downloadUrl('/api/logs-export/download');
+        const name = await NAUi.downloadUrl('/api/logs-export/download', 'usage_logs.xlsx', { trigger: $('btnDownloadLogs') });
         appendLog(`已开始浏览器下载：${name}`, 'ok', logExportBox);
       } catch (err) {
-        appendLog(err.message || '下载失败', 'fail', logExportBox);
+        if (!NAUi.isDownloadCancelled(err)) appendLog(err.message || '下载失败', 'fail', logExportBox);
       }
     });
 

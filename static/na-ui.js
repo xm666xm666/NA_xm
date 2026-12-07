@@ -184,31 +184,85 @@
     return fallback || "export.xlsx";
   }
 
+  function isDownloadCancelled(error) {
+    return error?.code === "NA_DOWNLOAD_CANCELLED" || String(error?.message || error) === "已取消下载";
+  }
+
+  function downloadCancelledError() {
+    const error = new Error("已取消下载");
+    error.code = "NA_DOWNLOAD_CANCELLED";
+    return error;
+  }
+
+  function ensureDownloadCancelButton(trigger) {
+    let button = trigger.nextElementSibling;
+    if (!button || button.dataset.naDownloadCancel !== "true") {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "na-btn na-btn-ghost na-download-cancel";
+      button.dataset.naDownloadCancel = "true";
+      button.textContent = "取消下载";
+      button.title = "中止正在进行的文件下载";
+      button.setAttribute("aria-label", "取消下载");
+      trigger.insertAdjacentElement("afterend", button);
+    }
+    return button;
+  }
+
   async function downloadUrl(url, fallbackName, opts) {
     if (opts && opts.confirmSecrets) {
       const ok = window.confirm("该文件可能含密钥。确认下载到本机？明文下载是显式、可审计的动作。");
-      if (!ok) throw new Error("已取消下载");
+      if (!ok) throw downloadCancelledError();
     }
-    const resp = await fetch(url);
-    const ctype = (resp.headers.get("Content-Type") || "").toLowerCase();
-    if (!resp.ok || ctype.includes("application/json")) {
-      const data = await resp.json().catch(() => ({}));
-      throw new Error(data.message || `下载失败 HTTP ${resp.status}`);
+    const active = document.activeElement;
+    const trigger = opts?.trigger || (active?.tagName === "BUTTON" ? active : null);
+    const controller = new AbortController();
+    const cancelButton = trigger ? ensureDownloadCancelButton(trigger) : null;
+    const triggerWasDisabled = trigger?.disabled;
+    if (trigger) trigger.disabled = true;
+    if (cancelButton) {
+      cancelButton.hidden = false;
+      cancelButton.disabled = false;
+      cancelButton.onclick = () => {
+        cancelButton.disabled = true;
+        cancelButton.textContent = "正在取消…";
+        controller.abort();
+      };
     }
-    const blob = await resp.blob();
-    const filename = filenameFromDisposition(
-      resp.headers.get("Content-Disposition"),
-      fallbackName || "export.xlsx"
-    );
-    const href = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(href);
-    return filename;
+    try {
+      const resp = await fetch(url, { signal: controller.signal });
+      const ctype = (resp.headers.get("Content-Type") || "").toLowerCase();
+      if (!resp.ok || ctype.includes("application/json")) {
+        const data = await resp.json().catch(() => ({}));
+        throw new Error(data.message || `下载失败 HTTP ${resp.status}`);
+      }
+      const blob = await resp.blob();
+      if (controller.signal.aborted) throw downloadCancelledError();
+      const filename = filenameFromDisposition(
+        resp.headers.get("Content-Disposition"),
+        fallbackName || "export.xlsx"
+      );
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(href);
+      return filename;
+    } catch (error) {
+      if (controller.signal.aborted) throw downloadCancelledError();
+      throw error;
+    } finally {
+      if (trigger) trigger.disabled = triggerWasDisabled;
+      if (cancelButton) {
+        cancelButton.hidden = true;
+        cancelButton.disabled = false;
+        cancelButton.textContent = "取消下载";
+        cancelButton.onclick = null;
+      }
+    }
   }
 
   const ARTIFACTS_MSG = "na-artifacts-changed";
@@ -266,6 +320,7 @@
     flashEl,
     icon,
     filenameFromDisposition,
+    isDownloadCancelled,
     downloadUrl,
     notifyArtifactsChanged,
     onArtifactsChanged,

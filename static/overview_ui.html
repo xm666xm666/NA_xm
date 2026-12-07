@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/na-theme.css?v=auth-1" />
   <link rel="stylesheet" href="/static/na-components.css?v=auth-1" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=auth-1"></script>
+  <script src="/static/na-ui.js?v=download-cancel-1"></script>
   <script src="/static/auth-shell.js?v=web-5"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -1270,11 +1270,11 @@
         const name = await NAUi.downloadUrl(
           `/api/overview/download?file=${encodeURIComponent(file)}`,
           file,
-          { confirmSecrets: true },
+          { confirmSecrets: true, trigger: $("btnDownload") },
         );
         addLog(`已开始浏览器下载：${name}`, "ok");
       } catch (e) {
-        if (String(e.message || e) !== "已取消下载") NAUi.showBanner("userBanner", e.message || "下载失败", "err");
+        if (!NAUi.isDownloadCancelled(e)) NAUi.showBanner("userBanner", e.message || "下载失败", "err");
       }
     });
 
@@ -1282,10 +1282,10 @@
       const file = selectedFile("selAnalysis");
       if (!file) return;
       try {
-        const name = await NAUi.downloadUrl(`/api/overview/analyze/download?file=${encodeURIComponent(file)}`, file);
+        const name = await NAUi.downloadUrl(`/api/overview/analyze/download?file=${encodeURIComponent(file)}`, file, { trigger: $("btnDownloadAnalysis") });
         addLog(`已开始浏览器下载：${name}`, "ok");
       } catch (e) {
-        NAUi.showBanner("userBanner", e.message || "下载失败", "err");
+        if (!NAUi.isDownloadCancelled(e)) NAUi.showBanner("userBanner", e.message || "下载失败", "err");
       }
     });
 
@@ -1313,11 +1313,11 @@
         const name = await NAUi.downloadUrl(
           `/api/overview/batch-export?kind=${encodeURIComponent(kind)}&file=${encodeURIComponent(file)}`,
           `一表总览_${kind}.txt`,
-          { confirmSecrets: kind === "channels" },
+          { confirmSecrets: kind === "channels", trigger: $(kind === "channels" ? "btnExportChannels" : "btnExportTokens") },
         );
         addLog(`已开始浏览器下载：${name}`, "ok");
       } catch (e) {
-        NAUi.showBanner("userBanner", e.message || "导出失败", "err");
+        if (!NAUi.isDownloadCancelled(e)) NAUi.showBanner("userBanner", e.message || "导出失败", "err");
       }
     }
 

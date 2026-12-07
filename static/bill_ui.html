@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/na-theme.css?v=art-1" />
   <link rel="stylesheet" href="/static/na-components.css?v=art-1" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=art-1"></script>
+  <script src="/static/na-ui.js?v=download-cancel-1"></script>
   <script src="/static/auth-shell.js?v=web-5"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -687,10 +687,10 @@
       const file = $("selBillFile").value;
       if (!file) return;
       try {
-        const name = await NAUi.downloadUrl(`/api/upstream/bill/download?file=${encodeURIComponent(file)}`, file);
+        const name = await NAUi.downloadUrl(`/api/upstream/bill/download?file=${encodeURIComponent(file)}`, file, { trigger: $("btnDownload") });
         addLog(`已开始浏览器下载：${name}`, "ok");
       } catch (e) {
-        NAUi.showBanner("userBanner", e.message || "下载失败", "err");
+        if (!NAUi.isDownloadCancelled(e)) NAUi.showBanner("userBanner", e.message || "下载失败", "err");
       }
     });
 
@@ -736,10 +736,10 @@
       const file = $("selAzBillFile").value;
       if (!file) return;
       try {
-        const name = await NAUi.downloadUrl(`/api/upstream/azure/bill/download?file=${encodeURIComponent(file)}`, file);
+        const name = await NAUi.downloadUrl(`/api/upstream/azure/bill/download?file=${encodeURIComponent(file)}`, file, { trigger: $("btnAzDownload") });
         addAzLog(`已开始浏览器下载：${name}`, "ok");
       } catch (e) {
-        NAUi.showBanner("userBanner", e.message || "下载失败", "err");
+        if (!NAUi.isDownloadCancelled(e)) NAUi.showBanner("userBanner", e.message || "下载失败", "err");
       }
     });
 
@@ -808,10 +808,10 @@
         const url = file
           ? `/api/upstream/bill/combined/download?file=${encodeURIComponent(file)}`
           : "/api/upstream/bill/combined/download";
-        const name = await NAUi.downloadUrl(url, file);
+        const name = await NAUi.downloadUrl(url, file, { trigger: $("btnDownloadAll") });
         addAllLog(`已开始浏览器下载：${name}`, "ok");
       } catch (e) {
-        NAUi.showBanner("userBanner", e.message || "下载失败", "err");
+        if (!NAUi.isDownloadCancelled(e)) NAUi.showBanner("userBanner", e.message || "下载失败", "err");
       }
     });
 
