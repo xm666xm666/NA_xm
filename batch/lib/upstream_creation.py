@@ -89,7 +89,7 @@ def normalize_model(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _model_is_hidden(item: dict[str, Any]) -> bool:
+def _model_customized_tags(item: dict[str, Any]) -> set[str]:
     tag = item.get("FoundationModelTag") if isinstance(item.get("FoundationModelTag"), dict) else {}
     values = [
         *(tag.get("CustomizedTags") or []),
@@ -105,8 +105,17 @@ def _model_is_hidden(item: dict[str, Any]) -> bool:
             return [text for child in value.values() for text in collect(child)]
         return []
 
-    labels = {text.strip() for text in collect(values) if text.strip()}
+    return {text.strip() for text in collect(values) if text.strip()}
+
+
+def _model_is_hidden(item: dict[str, Any]) -> bool:
+    labels = _model_customized_tags(item)
     return bool(labels & {"体验隐藏", "推理隐藏", "广场隐藏"})
+
+
+def _model_is_free(item: dict[str, Any]) -> bool:
+    labels = {label.casefold() for label in _model_customized_tags(item)}
+    return bool(labels & {"免费", "限免", "free"})
 
 
 def _is_system_tag_key(key: str) -> bool:
@@ -533,7 +542,7 @@ def list_enabled_models(
                 continue
             model = normalize_model(catalog_item)
             name = model["name"]
-            if name not in available_names:
+            if name not in available_names and not _model_is_free(catalog_item):
                 continue
             available_versions = [
                 version for version in model["versions"]

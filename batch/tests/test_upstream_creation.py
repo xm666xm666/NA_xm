@@ -315,6 +315,50 @@ class UpstreamCreationTests(unittest.TestCase):
         self.assertEqual(models["items"][0]["sub_services"], ["base:Available"])
         self.assertFalse(any(call[0] == "list_model_charge_items" and "unavailable" in str(call).lower() for call in fake.calls))
 
+    def test_list_enabled_models_includes_latest_free_catalog_models(self):
+        class FreeModelClient:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def list_model_charge_items(self):
+                return [{
+                    "FoundationModelName": "Kimi-K3.1-Pro",
+                    "State": "Available",
+                    "SubServices": [{"SubService": "base", "Status": "Available"}],
+                }]
+
+            def list_foundation_models(self, **_kwargs):
+                return [
+                    {
+                        "Name": "GLM-5.4",
+                        "DisplayName": "GLM-5.4",
+                        "VendorName": "Z.AI",
+                        "PrimaryVersion": "261123",
+                        "FoundationModelTag": {"CustomizedTags": ["免费"]},
+                        "FoundationModelVersions": [{"ModelVersion": "261123", "State": "Available"}],
+                    },
+                    {
+                        "Name": "Kimi-K3.1-Pro",
+                        "PrimaryVersion": "261024",
+                        "FoundationModelVersions": [{"ModelVersion": "261024", "State": "Available"}],
+                    },
+                    {
+                        "Name": "Hidden-Free-Model",
+                        "FoundationModelTag": {"CustomizedTags": ["免费", "推理隐藏"]},
+                    },
+                ], 3
+
+        original = upstream_creation.VolcOpenAPIClient
+        upstream_creation.VolcOpenAPIClient = FreeModelClient
+        try:
+            models = upstream_creation.list_enabled_models("ak", "sk")
+        finally:
+            upstream_creation.VolcOpenAPIClient = original
+
+        self.assertEqual([item["name"] for item in models["items"]], ["GLM-5.4", "Kimi-K3.1-Pro"])
+        self.assertEqual(models["items"][0]["primary_version"], "261123")
+        self.assertEqual(models["total"], 2)
+
     def test_list_endpoints_and_create_endpoint(self):
         fake = FakeClient("ak", "sk")
         original = upstream_creation.VolcOpenAPIClient
