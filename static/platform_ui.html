@@ -817,10 +817,6 @@
           event.preventDefault();
           void copyDetails();
         });
-        const title = document.createElement("span");
-        title.className = "platform-activity-title";
-        title.textContent = summary.text;
-        wrap.append(title);
         if (summary.activeMinutes || summary.totalRequests || summary.totalTokens) {
           const pills = document.createElement("div");
           pills.className = "platform-activity-pills";
@@ -837,6 +833,11 @@
             pills.append(pill);
           });
           wrap.append(pills);
+        } else {
+          const title = document.createElement("span");
+          title.className = "platform-activity-title";
+          title.textContent = summary.text;
+          wrap.append(title);
         }
         return wrap;
       }
