@@ -1097,8 +1097,18 @@ class NewAPIClient:
     def fetch_token_key(self, token_id: int) -> str:
         """按需获取单个令牌明文 key（不带 sk- 前缀）。
 
-        新版 New API 列表接口会脱敏，需调用 POST /api/token/{id}/key。
+        v1.0.5 起通过令牌详情和 RSA 响应加密返回完整 key；旧版保留专用接口回退。
         """
+        try:
+            token = self.get_token(token_id)
+        except requests.HTTPError as exc:
+            if exc.response is None or exc.response.status_code not in (404, 405):
+                raise
+        else:
+            key = str(token.get("key") or "").strip()
+            if key and "***" not in key:
+                return key
+
         resp = self.session.post(
             f"{self.base_url}/api/token/{token_id}/key",
             headers=self._headers(),
@@ -1188,18 +1198,30 @@ class NewAPIClient:
         )
 
     def fetch_token_keys_batch(self, token_ids: list[int]) -> dict[int, str]:
-        """批量获取令牌明文 key（不带 sk- 前缀）。POST /api/token/batch/keys"""
+        """批量获取令牌明文 key；v1.0.5 移除批量接口后逐条读取详情。"""
         ids = [int(item) for item in token_ids if item is not None]
         if not ids:
             return {}
 
-        resp = self.session.post(
-            f"{self.base_url}/api/token/batch/keys",
-            json={"ids": ids},
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/api/token/batch/keys",
+                json={"ids": ids},
+                headers=self._headers(),
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+        except requests.HTTPError as exc:
+            if exc.response is None or exc.response.status_code not in (404, 405):
+                raise
+            resolved: dict[int, str] = {}
+            for token_id in ids:
+                try:
+                    resolved[token_id] = self.fetch_token_key(token_id)
+                except (requests.RequestException, RuntimeError, ValueError):
+                    continue
+            return resolved
+
         data = resp.json()
         if not data.get("success"):
             raise RuntimeError(data.get("message") or "批量获取令牌秘钥失败")
