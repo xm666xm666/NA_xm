@@ -299,7 +299,7 @@ class UpstreamCreationTests(unittest.TestCase):
         self.assertEqual(models["items"][0]["versions"][0]["model_version"], "260628")
         self.assertEqual(versions[0]["model_version"], "260628")
 
-    def test_list_enabled_models_filters_available_state(self):
+    def test_list_enabled_models_returns_live_catalog_and_entitlements(self):
         fake = FakeClient("ak", "sk")
         original = upstream_creation.VolcOpenAPIClient
         upstream_creation.VolcOpenAPIClient = FakeClientFactory(fake)
@@ -307,16 +307,18 @@ class UpstreamCreationTests(unittest.TestCase):
             models = upstream_creation.list_enabled_models("ak", "sk")
         finally:
             upstream_creation.VolcOpenAPIClient = original
-        self.assertEqual(len(models["items"]), 1)
-        self.assertEqual(models["items"][0]["name"], "DeepSeek-V4.1-Flash")
-        self.assertEqual(models["items"][0]["display_name"], "DeepSeek-V4.1-Flash")
-        self.assertEqual(models["items"][0]["primary_version"], "260910")
-        self.assertEqual([item["model_version"] for item in models["items"][0]["versions"]], ["260910", "261017"])
-        self.assertEqual(models["items"][0]["sub_services"], ["base:Available"])
+        self.assertEqual(len(models["items"]), 2)
+        enabled = next(item for item in models["items"] if item["name"] == "DeepSeek-V4.1-Flash")
+        self.assertEqual(enabled["display_name"], "DeepSeek-V4.1-Flash")
+        self.assertEqual(enabled["primary_version"], "260910")
+        self.assertEqual([item["model_version"] for item in enabled["versions"]], ["260910", "261017"])
+        self.assertEqual(enabled["sub_services"], ["base:Available"])
+        catalog_only = next(item for item in models["items"] if item["name"] == "Doubao-Seedance-2.5")
+        self.assertEqual(catalog_only["sub_services"], [])
         self.assertFalse(any(call[0] == "list_model_charge_items" and "unavailable" in str(call).lower() for call in fake.calls))
 
-    def test_list_enabled_models_includes_latest_free_catalog_models(self):
-        class FreeModelClient:
+    def test_list_enabled_models_includes_latest_models_missing_from_charge_items(self):
+        class LatestModelClient:
             def __init__(self, *_args, **_kwargs):
                 pass
 
@@ -334,7 +336,6 @@ class UpstreamCreationTests(unittest.TestCase):
                         "DisplayName": "GLM-5.4",
                         "VendorName": "Z.AI",
                         "PrimaryVersion": "261123",
-                        "FoundationModelTag": {"CustomizedTags": ["免费"]},
                         "FoundationModelVersions": [{"ModelVersion": "261123", "State": "Available"}],
                     },
                     {
@@ -349,7 +350,7 @@ class UpstreamCreationTests(unittest.TestCase):
                 ], 3
 
         original = upstream_creation.VolcOpenAPIClient
-        upstream_creation.VolcOpenAPIClient = FreeModelClient
+        upstream_creation.VolcOpenAPIClient = LatestModelClient
         try:
             models = upstream_creation.list_enabled_models("ak", "sk")
         finally:

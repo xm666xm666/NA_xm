@@ -113,11 +113,6 @@ def _model_is_hidden(item: dict[str, Any]) -> bool:
     return bool(labels & {"体验隐藏", "推理隐藏", "广场隐藏"})
 
 
-def _model_is_free(item: dict[str, Any]) -> bool:
-    labels = {label.casefold() for label in _model_customized_tags(item)}
-    return bool(labels & {"免费", "限免", "free"})
-
-
 def _is_system_tag_key(key: str) -> bool:
     return bool(re.match(r"^(?:sys|system)(?::|$)|^createdby$", key.lower()))
 
@@ -510,7 +505,6 @@ def list_enabled_models(
     region: str = "cn-beijing",
 ) -> dict[str, Any]:
     client = VolcOpenAPIClient(access_key_id, secret_access_key, region=region)
-    available_names: set[str] = set()
     sub_services_by_name: dict[str, list[str]] = {}
     for item in client.list_model_charge_items():
         name = str(item.get("FoundationModelName") or item.get("Name") or "").strip()
@@ -526,13 +520,6 @@ def list_enabled_models(
             elif str(value).strip():
                 sub_services.append(str(value).strip())
         sub_services_by_name[name] = [value for value in sub_services if value]
-        base_available = not sub_services or any(
-            value.lower().startswith("base:") and value.lower().endswith("available")
-            for value in sub_services
-        )
-        if str(item.get("State") or "").strip() == "Available" and base_available:
-            available_names.add(name)
-
     items: list[dict[str, Any]] = []
     page = 1
     while True:
@@ -542,8 +529,6 @@ def list_enabled_models(
                 continue
             model = normalize_model(catalog_item)
             name = model["name"]
-            if name not in available_names and not _model_is_free(catalog_item):
-                continue
             available_versions = [
                 version for version in model["versions"]
                 if not version["state"] or version["state"].lower() == "available"
