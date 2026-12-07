@@ -154,6 +154,15 @@ def test_list_uses_zero_based_first_page_and_filters_sensitive_fields():
     assert result == {"items": [{"id": 2, "username": "alice", "status": 1}], "page": 1, "page_size": 20, "total": 2}
 
 
+def test_list_preserves_v105_initial_root_marker():
+    def handler(method, url, **kwargs):
+        return _response({"success": True, "data": {"items": [{"id": 1, "username": "root", "role": 100, "is_initial_root": True}], "total": 1}})
+
+    result = platform_users.list_users(_client(handler), platform_users.normalize_list_query(1, 20, "", ""))
+
+    assert result["items"] == [{"id": 1, "username": "root", "role": 100, "is_initial_root": True}]
+
+
 def test_search_only_matches_username_and_paginates_filtered_results():
     calls = []
 

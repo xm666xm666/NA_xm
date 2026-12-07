@@ -6,7 +6,7 @@ import unicodedata
 from typing import Any
 
 
-MANAGE_ACTIONS = {"enable", "disable", "delete", "promote", "demote"}
+MANAGE_ACTIONS = {"enable", "disable", "delete", "promote", "demote", "promote_root", "demote_root"}
 SEARCH_PAGE_SIZE = 100
 CREATE_FIELDS = {"username", "display_name", "password", "remark"}
 UPDATE_FIELDS = CREATE_FIELDS | {"group", "quota"}
@@ -15,6 +15,7 @@ PUBLIC_USER_FIELDS = {
     "username",
     "display_name",
     "role",
+    "is_initial_root",
     "status",
     "email",
     "github_id",

@@ -1409,7 +1409,15 @@ def api_platform_user_manage(env: str, user_id: int):
             resource=f"{env_key}:user:{parsed_id}",
             detail={"env": env_key, "user_id": parsed_id, "action": action},
         )
-        labels = {"enable": "启用", "disable": "禁用", "delete": "注销", "promote": "提升", "demote": "降级"}
+        labels = {
+            "enable": "启用",
+            "disable": "禁用",
+            "delete": "注销",
+            "promote": "提升",
+            "demote": "降级",
+            "promote_root": "设为超级管理员",
+            "demote_root": "降为管理员",
+        }
         return jsonify({"success": True, "env": env_key, "data": data, "message": f"用户{labels[action]}成功"})
     except Exception as exc:  # noqa: BLE001
         return _platform_user_failure(exc)

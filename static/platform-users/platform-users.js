@@ -180,7 +180,7 @@
     const role = Number(user.role);
     if (role === 1) return makeTag("普通用户", "role-user");
     if (role === 10) return makeTag("管理员", "role-admin");
-    if (role === 100) return makeTag("超级管理员", "role-root");
+    if (role === 100) return makeTag(user.is_initial_root ? "初始超级管理员" : "超级管理员", "role-root");
     if (role === 0) return makeTag("访客", "role-unknown");
     return makeTag("未知身份", "role-unknown", `角色值：${String(user.role ?? "—")}`);
   }
@@ -274,12 +274,25 @@
       wrap.append(text);
     } else {
       const enabled = Number(user.status) === 1;
-      wrap.append(
-        actionButton(enabled ? "禁用" : "启用", enabled ? "disable" : "enable", user, enabled ? "danger" : ""),
-        actionButton("编辑", "edit", user),
-        actionButton("提升", "promote", user, "warning"),
-        actionButton("降级", "demote", user),
-      );
+      const role = Number(user.role);
+      const multiRoot = Object.prototype.hasOwnProperty.call(user, "is_initial_root");
+      const initialRoot = user.is_initial_root === true;
+      const buttons = [];
+      if (!multiRoot || (role !== 100 && !initialRoot)) {
+        buttons.push(actionButton(enabled ? "禁用" : "启用", enabled ? "disable" : "enable", user, enabled ? "danger" : ""));
+      }
+      buttons.push(actionButton("编辑", "edit", user));
+      if (!multiRoot) {
+        buttons.push(actionButton("提升", "promote", user, "warning"), actionButton("降级", "demote", user));
+      } else if (role === 1) {
+        buttons.push(actionButton("提升", "promote", user, "warning"));
+      } else if (role === 10) {
+        if (enabled) buttons.push(actionButton("设为超管", "promote_root", user, "warning"));
+        buttons.push(actionButton("降级", "demote", user));
+      } else if (role === 100 && enabled && !initialRoot) {
+        buttons.push(actionButton("降为管理员", "demote_root", user));
+      }
+      wrap.append(...buttons);
       const more = document.createElement("details");
       more.className = "users-more";
       const summary = document.createElement("summary");
@@ -292,8 +305,8 @@
         actionButton("重置 Passkey", "passkey", user),
         actionButton("重置 2FA", "2fa", user),
         document.createElement("hr"),
-        actionButton("注销", "delete", user, "danger"),
       );
+      if (!multiRoot || (role !== 100 && !initialRoot)) menu.append(actionButton("注销", "delete", user, "danger"));
       more.append(summary, menu);
       wrap.append(more);
     }
@@ -670,6 +683,8 @@
       disable: ["禁用用户", `确定禁用“${username}”吗？`, "禁用后，该账户将无法登录和调用上游服务。", "确认禁用", true],
       promote: ["提升为管理员", `确定将“${username}”提升为管理员吗？`, "该账户将获得上游管理权限；只有上游超级管理员可执行此操作。", "确认提升", false],
       demote: ["降级为普通用户", `确定将“${username}”降级为普通用户吗？`, "该账户的上游管理员权限将被移除。", "确认降级", true],
+      promote_root: ["设为超级管理员", `确定将“${username}”设为超级管理员吗？`, "该账户将获得上游超级管理员权限；仅支持多超管的新版上游。", "确认设为超管", false],
+      demote_root: ["降为管理员", `确定将“${username}”降为管理员吗？`, "该账户将保留管理员权限，但不再拥有超级管理员权限。", "确认降为管理员", true],
       delete: ["注销用户", `确定注销“${username}”吗？`, "账户将被注销并无法登录，本页面不提供恢复操作，请谨慎执行。", "确认注销", true],
     };
     const config = configs[action];
@@ -764,7 +779,7 @@
       button.closest("details")?.removeAttribute("open");
       const action = button.dataset.action;
       if (action === "edit") void openEditDialog(user);
-      else if (["enable", "disable", "promote", "demote", "delete"].includes(action)) openManageConfirmation(user, action);
+      else if (["enable", "disable", "promote", "demote", "promote_root", "demote_root", "delete"].includes(action)) openManageConfirmation(user, action);
       else if (["passkey", "2fa"].includes(action)) openSecurityConfirmation(user, action);
     });
     $("userForm").addEventListener("submit", saveUser);
