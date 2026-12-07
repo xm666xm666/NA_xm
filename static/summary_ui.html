@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/na-theme.css?v=auth-1" />
   <link rel="stylesheet" href="/static/na-components.css?v=auth-1" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=download-cancel-1"></script>
+  <script src="/static/na-ui.js?v=download-cancel-2"></script>
   <script src="/static/auth-shell.js?v=web-5"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -737,10 +737,12 @@
         addLog("已取消采集", "warn");
         return;
       }
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消采集", cancelMessage: "已取消数据汇总采集" });
       summaryExcelBusy = true;
       $("btnDownload").disabled = true;
       let okCount = 0;
       let failCount = 0;
+      let cancelled = false;
       let collectOutputPath = "";
       try {
       for (let i = 0; i < sites.length; i++) {
@@ -752,7 +754,7 @@
           failCount += 1;
           continue;
         }
-        const collectOpts = { quietOtpError: true, outputPath: collectOutputPath, staging: true };
+        const collectOpts = { quietOtpError: true, outputPath: collectOutputPath, staging: true, operation };
         let result;
         if (siteNeedsOtpPrompt(inspect)) {
           result = await promptOtpRetryOnce(site, {
@@ -769,6 +771,10 @@
         } else {
           addLog(`[${envLabel}] 无需验证码，直接采集`);
           result = await runCollect([site], includeKeys, collectOpts);
+        }
+        if (result?.cancelled) {
+          cancelled = true;
+          break;
         }
         if (result?.ok && result.file) collectOutputPath = result.file;
         if (result?.ok) okCount += 1;
@@ -802,8 +808,14 @@
           }
         }
         summaryExcelBusy = false;
+        operation.finish();
         await refreshInfo();
         NAUi.notifyArtifactsChanged(["summary"]);
+      }
+      if (cancelled) {
+        addLog("已取消数据汇总采集，不再继续后续站点", "warn");
+        NAUi.showBanner("userBanner", "已取消数据汇总采集；已完成站点保留，可刷新文件列表查看", "warn");
+        return;
       }
       const kind = includeKeys ? "含密钥采集" : "采集";
       if (failCount && okCount) {
@@ -827,8 +839,9 @@
       addLog(`[${envLabel}] 继续补全缺失项…`);
       let ok = false;
       let errorText = "";
+      const request = (url, options) => opts.operation ? opts.operation.fetch(url, options) : fetch(url, options);
       try {
-        const resp = await fetch("/api/data-summary/fill-keys", {
+        const resp = await request("/api/data-summary/fill-keys", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sites: withVerifySsl([site]) }),
@@ -850,6 +863,10 @@
         return { ok, otpError, errorText };
       } catch (e) {
         errorText = e.message || "";
+        if (opts.operation && NAUi.isOperationCancelled(e)) {
+          addLog(`[${envLabel}] ${errorText}`, "warn");
+          return { ok: false, cancelled: true, otpError: false, errorText };
+        }
         addLog(`[${envLabel}] 补全失败: ` + errorText, "warn");
         const otpError = isOtpError(errorText);
         if (!(opts.quietOtpError && otpError)) {
@@ -893,10 +910,12 @@
         addLog("已取消补全密钥", "warn");
         return;
       }
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消补全", cancelMessage: "已取消补全缺失项" });
       summaryExcelBusy = true;
       $("btnDownload").disabled = true;
       let okCount = 0;
       let failCount = 0;
+      let cancelled = false;
       try {
       for (let i = 0; i < sites.length; i++) {
         const site = sites[i];
@@ -914,18 +933,27 @@
             hint: "该环境表已有数据则只补空密钥；表为空则拉取渠道、令牌和密钥并追加进已有 Excel。请输入当前 6 位码（约 30 秒有效）。",
             confirmLabel: "确认并补全",
             logSkip: `[${envLabel}] 已跳过补全（未填写验证码）`,
-            run: (s) => runFillKeys(s, { quietOtpError: true }),
+            run: (s) => runFillKeys(s, { quietOtpError: true, operation }),
           });
         } else {
           addLog(`[${envLabel}] 已预置 TOTP 或无需弹窗，直接补全密钥`);
-          result = await runFillKeys(site, { quietOtpError: true });
+          result = await runFillKeys(site, { quietOtpError: true, operation });
+        }
+        if (result?.cancelled) {
+          cancelled = true;
+          break;
         }
         if (result?.ok) okCount += 1;
         else failCount += 1;
       }
       } finally {
         summaryExcelBusy = false;
+        operation.finish();
         await refreshInfo();
+      }
+      if (cancelled) {
+        NAUi.showBanner("userBanner", "已取消补全缺失项，不再继续后续站点", "warn");
+        return;
       }
       if (okCount) {
         NAUi.notifyArtifactsChanged(["summary"]);
@@ -1105,9 +1133,10 @@
       addLog(includeKeys ? "含密钥采集：先验证再拉取渠道 key…" : "正在采集渠道与令牌…");
       let ok = false;
       let errorText = "";
+      const request = (url, options) => opts.operation ? opts.operation.fetch(url, options) : fetch(url, options);
       try {
         setProgress(35, includeKeys ? "正在验证并拉取密钥…" : "正在连接各站点…");
-        const resp = await fetch("/api/data-summary/collect", {
+        const resp = await request("/api/data-summary/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1153,6 +1182,10 @@
         return { ok, otpError, errorText, file: data.data?.file || "" };
       } catch (e) {
         errorText = e.message || "";
+        if (opts.operation && NAUi.isOperationCancelled(e)) {
+          addLog(errorText, "warn");
+          return { ok: false, cancelled: true, otpError: false, errorText, file: "" };
+        }
         const otpError = isOtpError(errorText);
         addLog("采集失败: " + errorText, "warn");
         if (!(opts.quietOtpError && otpError)) {
@@ -1378,7 +1411,7 @@
       }
     };
 
-    async function exportBalanceAndDownload(rows) {
+    async function exportBalanceAndDownload(rows, operation = null) {
       if (!rows.length) {
         NAUi.showBanner("userBanner", "查询完成，没有可下载的渠道数据", "warn");
         return;
@@ -1387,8 +1420,9 @@
       if ($("btnBalDownload")) $("btnBalDownload").disabled = true;
       balAddLog(`查询完成，正在生成并下载 Excel（${rows.length} 条，按环境分表）…`);
       NAUi.showBanner("userBanner", "余额查询完成，正在生成并下载 Excel…", "info");
+      const request = (url, options) => operation ? operation.fetch(url, options) : fetch(url, options);
       try {
-        const resp = await fetch("/api/channel-balance-export", {
+        const resp = await request("/api/channel-balance-export", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1407,12 +1441,16 @@
         const url = file
           ? `/api/channel-balance/download?file=${encodeURIComponent(file)}`
           : "/api/channel-balance/download";
-        const name = await NAUi.downloadUrl(url, filename, { trigger: $("btnBalDownload") });
+        const name = await NAUi.downloadUrl(url, filename, operation ? { operation } : { trigger: $("btnBalDownload") });
         balAddLog(`已生成 excel/${filename}，已开始浏览器下载：${name}`, "ok");
         NAUi.showBanner("userBanner", `已导出 ${rows.length} 条并开始下载 ${filename}`, "ok");
         NAUi.notifyArtifactsChanged(["balance"]);
       } catch (e) {
-        if (NAUi.isDownloadCancelled(e)) {
+        if (operation?.signal.aborted) {
+          balAddLog("已取消余额查询、Excel 导出或下载", "warn");
+          NAUi.showBanner("userBanner", "已取消余额查询、Excel 导出或下载", "warn");
+          NAUi.notifyArtifactsChanged(["balance"]);
+        } else if (NAUi.isDownloadCancelled(e)) {
           balAddLog("Excel 已生成，已取消浏览器下载", "warn");
           NAUi.showBanner("userBanner", "Excel 已生成，已取消浏览器下载；可稍后点「下载 Excel」", "warn");
           NAUi.notifyArtifactsChanged(["balance"]);
@@ -1521,7 +1559,7 @@
         sort_desc: true,
       });
       const fetchBal = async (querySites) => {
-        const resp = await fetch("/api/channel-balance-query", {
+        const resp = await operation.fetch("/api/channel-balance-query", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payloadOf(querySites)),
@@ -1548,6 +1586,7 @@
       };
       btn.disabled = true;
       btn.classList.add("loading");
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消查询", cancelMessage: "已取消渠道余额查询" });
       balAddLog(`正在查询 ${workSites.length} 个站点…（${balTimeHint()}）`);
       NAUi.showBanner("userBanner", "多站点渠道余额查询中…", "info");
       try {
@@ -1571,11 +1610,13 @@
           data = await fetchBal(workSites);
         }
         applyBal(data);
-        if (balItems.length) await exportBalanceAndDownload(balItems.slice());
+        if (balItems.length) await exportBalanceAndDownload(balItems.slice(), operation);
       } catch (e) {
-        balAddLog("查询失败: " + e.message, "warn");
-        NAUi.showBanner("userBanner", "查询失败: " + e.message, "err");
+        const cancelled = NAUi.isOperationCancelled(e);
+        balAddLog((cancelled ? "" : "查询失败: ") + e.message, "warn");
+        NAUi.showBanner("userBanner", e.message, cancelled ? "warn" : "err");
       } finally {
+        operation.finish();
         btn.disabled = false;
         btn.classList.remove("loading");
       }

@@ -120,6 +120,66 @@ vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
     )
 
 
+def test_generation_cancel_aborts_fetch_and_restores_buttons() -> None:
+    script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const trigger = {
+  tagName: "BUTTON",
+  disabled: false,
+  nextElementSibling: null,
+  insertAdjacentElement(position, button) {
+    if (position !== "afterend") throw new Error("Unexpected insertion position");
+    this.nextElementSibling = button;
+  },
+};
+let requestSignal = null;
+const context = {
+  AbortController,
+  document: {
+    createElement() {
+      return { dataset: {}, setAttribute() {} };
+    },
+  },
+  fetch(url, options) {
+    requestSignal = options.signal;
+    return new Promise((resolve, reject) => {
+      options.signal.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+  },
+  window: { location: { origin: "https://na.example.com" } },
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
+(async () => {
+  const operation = context.window.NAUi.beginCancellable(trigger, {
+    cancelLabel: "取消生成",
+    cancelMessage: "已取消生成总览",
+  });
+  const pending = operation.fetch("/api/overview/collect", { method: "POST" });
+  const cancel = trigger.nextElementSibling;
+  if (!cancel || cancel.textContent !== "取消生成" || cancel.hidden !== false) {
+    throw new Error("Generation cancel button was not shown");
+  }
+  cancel.onclick();
+  let cancelled = null;
+  try { await pending; } catch (error) { cancelled = error; }
+  if (!requestSignal?.aborted) throw new Error("Generation request was not aborted");
+  if (!context.window.NAUi.isOperationCancelled(cancelled)) throw new Error("Cancellation was not normalized");
+  if (cancelled.message !== "已取消生成总览") throw new Error("Cancellation message was not preserved");
+  operation.finish();
+  if (trigger.disabled) throw new Error("Generation button was not restored");
+  if (!cancel.hidden || cancel.disabled || cancel.onclick !== null) throw new Error("Cancel button was not reset");
+})().catch((error) => { throw error; });
+"""
+    subprocess.run(
+        [_node(), "-e", script, str(PROJECT_ROOT / "static/na-ui.js")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_postmessage_never_uses_a_wildcard_target_origin() -> None:
     offenders = []
     for path in FRONTEND_FILES:

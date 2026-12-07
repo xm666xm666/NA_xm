@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/na-theme.css?v=art-1" />
   <link rel="stylesheet" href="/static/na-components.css?v=art-2" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=download-cancel-1"></script>
+  <script src="/static/na-ui.js?v=download-cancel-2"></script>
   <script src="/static/auth-shell.js?v=web-6"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -664,11 +664,12 @@
     $("btnCollect").addEventListener("click", async () => {
       const btn = $("btnCollect");
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消采集", cancelMessage: "已取消火山云采集" });
       $("btnDownload").disabled = true;
       NAUi.showBanner("userBanner", "正在采集火山云上游接入点…", "info");
       addLog("开始采集全部项目推理接入点…");
       try {
-        const resp = await fetch("/api/upstream/volc/collect", {
+        const resp = await operation.fetch("/api/upstream/volc/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(credPayload()),
@@ -687,11 +688,13 @@
         addLog("请点「下载 Excel」下载完整文件（采集不会自动下载）", "ok");
         NAUi.notifyArtifactsChanged(["upstream"]);
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
-        NAUi.toast(String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
+        NAUi.toast(String(e.message || e), cancelled ? "warn" : "err");
         await refreshInfo();
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });
@@ -848,11 +851,12 @@
     $("btnAzCollect").addEventListener("click", async () => {
       const btn = $("btnAzCollect");
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消采集", cancelMessage: "已取消 Azure 采集" });
       $("btnAzDownload").disabled = true;
       NAUi.showBanner("userBanner", "正在采集 Azure OpenAI 部署…", "info");
       addAzLog("开始采集订阅下 Azure OpenAI 账号 / 部署 / listKeys…");
       try {
-        const resp = await fetch("/api/upstream/azure/collect", {
+        const resp = await operation.fetch("/api/upstream/azure/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(azurePayload()),
@@ -874,11 +878,13 @@
         addAzLog("请点「下载 Excel」下载完整文件（采集不会自动下载）", "ok");
         NAUi.notifyArtifactsChanged(["upstream"]);
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addAzLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
-        NAUi.toast(String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
+        NAUi.toast(String(e.message || e), cancelled ? "warn" : "err");
         await refreshAzureInfo();
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });
@@ -898,11 +904,12 @@
     $("btnCollectAll").addEventListener("click", async () => {
       const btn = $("btnCollectAll");
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消采集", cancelMessage: "已取消全部上游采集" });
       $("btnDownloadAll").disabled = true;
       NAUi.showBanner("userBanner", "正在采集火山云与 Azure OpenAI…", "info");
       addAllLog("开始采集全部上游：火山云 → Azure OpenAI…");
       try {
-        const resp = await fetch("/api/upstream/collect", {
+        const resp = await operation.fetch("/api/upstream/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...credPayload(), ...azurePayload() }),
@@ -941,11 +948,13 @@
         NAUi.toast("汇总完成，请点「下载汇总 Excel」", data.success ? "ok" : "warn");
         NAUi.notifyArtifactsChanged(["upstream"]);
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addAllLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
-        NAUi.toast(String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
+        NAUi.toast(String(e.message || e), cancelled ? "warn" : "err");
         await refreshCombinedInfo();
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });

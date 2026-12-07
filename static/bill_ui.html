@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/na-theme.css?v=art-1" />
   <link rel="stylesheet" href="/static/na-components.css?v=art-1" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=download-cancel-1"></script>
+  <script src="/static/na-ui.js?v=download-cancel-2"></script>
   <script src="/static/auth-shell.js?v=web-5"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -649,11 +649,12 @@
     $("btnCollect").addEventListener("click", async () => {
       const btn = $("btnCollect");
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消采集", cancelMessage: "已取消火山账单采集" });
       $("btnDownload").disabled = true;
       NAUi.showBanner("userBanner", "正在按月拉取火山云费用中心…", "info");
       addLog("开始采集账单明细…");
       try {
-        const resp = await fetch("/api/upstream/bill/collect", {
+        const resp = await operation.fetch("/api/upstream/bill/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(credPayload()),
@@ -675,10 +676,12 @@
         await refreshInfo();
         NAUi.notifyArtifactsChanged(["bill"]);
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
-        NAUi.toast(String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
+        NAUi.toast(String(e.message || e), cancelled ? "warn" : "err");
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });
@@ -698,11 +701,12 @@
     $("btnAzCollect").addEventListener("click", async () => {
       const btn = $("btnAzCollect");
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消采集", cancelMessage: "已取消 Azure 账单采集" });
       $("btnAzDownload").disabled = true;
       NAUi.showBanner("userBanner", "正在按月拉取 Azure 成本分析…", "info");
       addAzLog("开始采集 Azure Cost Management（分组：资源）…");
       try {
-        const resp = await fetch("/api/upstream/azure/bill/collect", {
+        const resp = await operation.fetch("/api/upstream/azure/bill/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(azurePayload()),
@@ -724,10 +728,12 @@
         await refreshAzInfo();
         NAUi.notifyArtifactsChanged(["bill_azure"]);
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addAzLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
-        NAUi.toast(String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
+        NAUi.toast(String(e.message || e), cancelled ? "warn" : "err");
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });
@@ -765,11 +771,12 @@
     $("btnCollectAll").addEventListener("click", async () => {
       const btn = $("btnCollectAll");
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消采集", cancelMessage: "已取消汇总账单采集" });
       $("btnDownloadAll").disabled = true;
       NAUi.showBanner("userBanner", "正在按月采集火山云与 Azure 账单…", "info");
       addAllLog("开始采集全部账单：按月依次 火山云 → Azure…");
       try {
-        const resp = await fetch("/api/upstream/bill/collect-all", {
+        const resp = await operation.fetch("/api/upstream/bill/collect-all", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(allPayload()),
@@ -792,11 +799,13 @@
         await refreshCombinedInfo();
         NAUi.notifyArtifactsChanged(["bill", "bill_azure", "bill_combined"]);
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addAllLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
-        NAUi.toast(String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
+        NAUi.toast(String(e.message || e), cancelled ? "warn" : "err");
         await refreshCombinedInfo();
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });

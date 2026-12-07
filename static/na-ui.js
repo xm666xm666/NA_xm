@@ -184,8 +184,13 @@
     return fallback || "export.xlsx";
   }
 
+  function isOperationCancelled(error) {
+    return ["NA_DOWNLOAD_CANCELLED", "NA_OPERATION_CANCELLED"].includes(error?.code)
+      || ["已取消下载", "已取消操作"].includes(String(error?.message || error));
+  }
+
   function isDownloadCancelled(error) {
-    return error?.code === "NA_DOWNLOAD_CANCELLED" || String(error?.message || error) === "已取消下载";
+    return isOperationCancelled(error);
   }
 
   function downloadCancelledError() {
@@ -209,6 +214,62 @@
     return button;
   }
 
+  function operationCancelledError(message = "已取消操作") {
+    const error = new Error(message);
+    error.code = "NA_OPERATION_CANCELLED";
+    return error;
+  }
+
+  function beginCancellable(trigger, opts = {}) {
+    const controller = new AbortController();
+    const cancelButton = trigger ? ensureDownloadCancelButton(trigger) : null;
+    const triggerWasDisabled = trigger?.disabled;
+    const cancelLabel = opts.cancelLabel || "取消";
+    let finished = false;
+    if (trigger) trigger.disabled = true;
+    if (cancelButton) {
+      cancelButton.hidden = false;
+      cancelButton.disabled = false;
+      cancelButton.textContent = cancelLabel;
+      cancelButton.title = opts.cancelTitle || "中止当前操作";
+      cancelButton.setAttribute("aria-label", cancelLabel);
+      cancelButton.onclick = () => {
+        cancelButton.disabled = true;
+        cancelButton.textContent = "正在取消…";
+        controller.abort();
+      };
+    }
+    const throwIfCancelled = () => {
+      if (controller.signal.aborted) throw operationCancelledError(opts.cancelMessage);
+    };
+    return {
+      signal: controller.signal,
+      throwIfCancelled,
+      async fetch(url, options = {}) {
+        throwIfCancelled();
+        try {
+          return await fetch(url, { ...options, signal: controller.signal });
+        } catch (error) {
+          throwIfCancelled();
+          throw error;
+        }
+      },
+      finish() {
+        if (finished) return;
+        finished = true;
+        if (trigger) trigger.disabled = triggerWasDisabled;
+        if (cancelButton) {
+          cancelButton.hidden = true;
+          cancelButton.disabled = false;
+          cancelButton.textContent = "取消下载";
+          cancelButton.title = "中止正在进行的文件下载";
+          cancelButton.setAttribute("aria-label", "取消下载");
+          cancelButton.onclick = null;
+        }
+      },
+    };
+  }
+
   async function downloadUrl(url, fallbackName, opts) {
     if (opts && opts.confirmSecrets) {
       const ok = window.confirm("该文件可能含密钥。确认下载到本机？明文下载是显式、可审计的动作。");
@@ -216,10 +277,12 @@
     }
     const active = document.activeElement;
     const trigger = opts?.trigger || (active?.tagName === "BUTTON" ? active : null);
-    const controller = new AbortController();
-    const cancelButton = trigger ? ensureDownloadCancelButton(trigger) : null;
+    const operation = opts?.operation || null;
+    const controller = operation ? null : new AbortController();
+    const signal = operation?.signal || controller.signal;
+    const cancelButton = !operation && trigger ? ensureDownloadCancelButton(trigger) : null;
     const triggerWasDisabled = trigger?.disabled;
-    if (trigger) trigger.disabled = true;
+    if (!operation && trigger) trigger.disabled = true;
     if (cancelButton) {
       cancelButton.hidden = false;
       cancelButton.disabled = false;
@@ -230,14 +293,14 @@
       };
     }
     try {
-      const resp = await fetch(url, { signal: controller.signal });
+      const resp = await fetch(url, { signal });
       const ctype = (resp.headers.get("Content-Type") || "").toLowerCase();
       if (!resp.ok || ctype.includes("application/json")) {
         const data = await resp.json().catch(() => ({}));
         throw new Error(data.message || `下载失败 HTTP ${resp.status}`);
       }
       const blob = await resp.blob();
-      if (controller.signal.aborted) throw downloadCancelledError();
+      if (signal.aborted) throw downloadCancelledError();
       const filename = filenameFromDisposition(
         resp.headers.get("Content-Disposition"),
         fallbackName || "export.xlsx"
@@ -252,10 +315,10 @@
       URL.revokeObjectURL(href);
       return filename;
     } catch (error) {
-      if (controller.signal.aborted) throw downloadCancelledError();
+      if (signal.aborted) throw downloadCancelledError();
       throw error;
     } finally {
-      if (trigger) trigger.disabled = triggerWasDisabled;
+      if (!operation && trigger) trigger.disabled = triggerWasDisabled;
       if (cancelButton) {
         cancelButton.hidden = true;
         cancelButton.disabled = false;
@@ -321,6 +384,8 @@
     icon,
     filenameFromDisposition,
     isDownloadCancelled,
+    isOperationCancelled,
+    beginCancellable,
     downloadUrl,
     notifyArtifactsChanged,
     onArtifactsChanged,

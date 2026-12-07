@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/na-theme.css?v=auth-1" />
   <link rel="stylesheet" href="/static/na-components.css?v=auth-1" />
   <script src="/static/na-theme.js"></script>
-  <script src="/static/na-ui.js?v=download-cancel-1"></script>
+  <script src="/static/na-ui.js?v=download-cancel-2"></script>
   <script src="/static/auth-shell.js?v=web-5"></script>
   <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
   <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
@@ -1066,6 +1066,7 @@
       const btn = $("btnCollect");
       openLog();
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消生成", cancelMessage: "已取消生成总览" });
         $("btnDownload").disabled = true;
         $("btnFillKeys").disabled = true;
         $("btnAnalyze").disabled = true;
@@ -1085,7 +1086,7 @@
         NAUi.showBanner("userBanner", "正在实时拉取 NA 网关、火山云、Azure 并生成总览表…", "info");
         addLog(`开始：实时拉取全部数据（不读取历史表）→ 已选环境 ${selectedSiteNames().join("、") || "无"}`);
         const collectBody = { include_keys: true, sites, site_envs: [...selectedEnvs] };
-        const resp = await fetch("/api/overview/collect", {
+        const resp = await operation.fetch("/api/overview/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(collectBody),
@@ -1109,11 +1110,13 @@
         NAUi.showBanner("userBanner", banner, pending ? "warn" : (data.success ? "ok" : "warn"));
         NAUi.toast(pending ? "总览已生成，密钥未齐" : "总览已生成，请点「下载 Excel」", pending ? "warn" : "ok");
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
-        NAUi.toast(String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
+        NAUi.toast(String(e.message || e), cancelled ? "warn" : "err");
         await refreshInfo();
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });
@@ -1127,6 +1130,7 @@
         return;
       }
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消补全", cancelMessage: "已取消补全缺失项" });
       $("btnDownload").disabled = true;
       try {
         await loadEnvSites();
@@ -1150,7 +1154,7 @@
           addLog(`[${envLabel}] 继续补全缺失项…`);
           NAUi.showBanner("userBanner", `正在补全 ${envLabel} 缺失密钥…`, "info");
           try {
-            const resp = await fetch("/api/overview/fill-keys", {
+            const resp = await operation.fetch("/api/overview/fill-keys", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ sites: [site], site_envs: [site.env], source: fillSource.file, source_kind: fillSource.kind }),
@@ -1169,6 +1173,7 @@
               break;
             }
           } catch (e) {
+            if (NAUi.isOperationCancelled(e)) throw e;
             failCount += 1;
             addLog(`[${envLabel}] 补全失败: ${e.message || e}`, "warn");
           }
@@ -1185,10 +1190,12 @@
           okCount ? (failCount || pending ? "warn" : "ok") : "err"
         );
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
         await refreshInfo();
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });
@@ -1197,6 +1204,7 @@
       const btn = $("btnAnalyze");
       openLog();
       setLoading(btn, true);
+      const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消分析", cancelMessage: "已取消智能分析" });
       $("btnDownloadAnalysis").disabled = true;
       try {
         await loadEnvSites();
@@ -1211,7 +1219,7 @@
         }
         NAUi.showBanner("userBanner", "正在实时采集当前 NA 渠道、令牌及上游数据…", "info");
         addLog(`智能分析第 1 步：实时采集（不读取历史总览）→ 已选环境 ${selectedSiteNames().join("、") || "无"}`);
-        const collectResp = await fetch("/api/overview/collect", {
+        const collectResp = await operation.fetch("/api/overview/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ include_keys: true, sites, site_envs: [...selectedEnvs] }),
@@ -1229,7 +1237,7 @@
         addLog(`智能分析第 2 步：分析 ${overview}（下游无上游 · 上游无下游 · 环境覆盖 · 令牌对照 · 渠道余额）`);
         const analyzeBody = { source_overview: overview };
         if (selectedFile("selBalance")) analyzeBody.source_balance = selectedFile("selBalance");
-        const resp = await fetch("/api/overview/analyze", {
+        const resp = await operation.fetch("/api/overview/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(analyzeBody),
@@ -1254,11 +1262,13 @@
         await loadHygieneActions(pack.file);
         NAUi.notifyArtifactsChanged(["overview", "analysis"]);
       } catch (e) {
+        const cancelled = NAUi.isOperationCancelled(e);
         addLog(String(e.message || e), "warn");
-        NAUi.showBanner("userBanner", String(e.message || e), "err");
-        NAUi.toast(String(e.message || e), "err");
+        NAUi.showBanner("userBanner", String(e.message || e), cancelled ? "warn" : "err");
+        NAUi.toast(String(e.message || e), cancelled ? "warn" : "err");
         await refreshInfo();
       } finally {
+        operation.finish();
         setLoading(btn, false);
       }
     });
