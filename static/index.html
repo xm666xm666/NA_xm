@@ -113,12 +113,125 @@
     .ws-site-manage-main strong { font-size: 0.85rem; }
     .ws-site-manage-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--na-text-muted); font-size: 0.74rem; }
     .ws-site-manage-actions { display: flex; gap: 0.35rem; flex-shrink: 0; }
-    .ws-site-modal { display: flex; flex-direction: column; gap: 0.7rem; }
+    .ws-site-modal {
+      width: min(620px, 100%);
+      max-height: calc(100dvh - 2rem);
+      padding: 0;
+      overflow: auto;
+      border-radius: 18px;
+    }
+    .ws-site-modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1.35rem 1.45rem 1.2rem;
+      border-bottom: 1px solid var(--na-border);
+      background:
+        radial-gradient(circle at 8% 0%, var(--na-accent-soft), transparent 52%),
+        color-mix(in srgb, var(--na-panel-solid) 94%, var(--na-accent) 6%);
+    }
+    .ws-site-modal-heading { display: flex; align-items: flex-start; gap: 0.85rem; min-width: 0; }
+    .ws-site-modal-icon {
+      display: grid;
+      flex: 0 0 42px;
+      width: 42px;
+      height: 42px;
+      place-items: center;
+      border: 1px solid color-mix(in srgb, var(--na-accent) 28%, var(--na-border));
+      border-radius: 12px;
+      background: var(--na-accent-soft);
+      color: var(--na-accent);
+    }
+    .ws-site-modal-icon svg { width: 21px; height: 21px; }
+    .ws-site-modal-kicker {
+      display: block;
+      margin-bottom: 0.25rem;
+      color: var(--na-accent);
+      font: 700 0.63rem/1.2 var(--na-font-display);
+      letter-spacing: 0.14em;
+    }
+    .ws-site-modal-head h3 { margin: 0; color: var(--na-text); font-size: 1.12rem; letter-spacing: -0.01em; }
+    .ws-site-modal-head p { margin: 0.4rem 0 0; color: var(--na-text-muted); font-size: 0.76rem; line-height: 1.55; }
+    .ws-site-modal-badge {
+      flex: 0 0 auto;
+      padding: 0.3rem 0.55rem;
+      border: 1px solid var(--na-border);
+      border-radius: 999px;
+      color: var(--na-text-muted);
+      background: color-mix(in srgb, var(--na-panel-solid) 82%, transparent);
+      font-size: 0.67rem;
+      white-space: nowrap;
+    }
+    .ws-site-modal-body { display: grid; gap: 1.15rem; padding: 1.3rem 1.45rem; }
+    .ws-site-form-section { display: grid; gap: 0.85rem; }
+    .ws-site-section-head { display: flex; align-items: center; gap: 0.65rem; }
+    .ws-site-section-index {
+      display: grid;
+      width: 26px;
+      height: 26px;
+      place-items: center;
+      border-radius: 8px;
+      background: var(--na-accent-soft);
+      color: var(--na-accent);
+      font: 700 0.66rem var(--na-font-mono);
+    }
+    .ws-site-section-head strong { display: block; color: var(--na-text); font-size: 0.82rem; }
+    .ws-site-section-head small { display: block; margin-top: 0.12rem; color: var(--na-text-muted); font-size: 0.68rem; }
+    .ws-site-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; }
+    .ws-site-modal .na-field { display: flex; min-width: 0; flex-direction: column; gap: 0.42rem; margin: 0; }
+    .ws-site-modal .na-field.full { grid-column: 1 / -1; }
+    .ws-site-modal .na-field-label { color: var(--na-text); font-size: 0.74rem; letter-spacing: 0; }
+    .ws-site-modal .na-field-label::before { width: 4px; height: 4px; box-shadow: none; }
+    .ws-site-modal .na-field input {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 42px;
+      padding: 0.65rem 0.75rem;
+      border: 1px solid var(--na-ui-border, var(--na-border));
+      border-radius: 9px;
+      outline: none;
+      background: var(--na-ui-control, var(--na-panel));
+      color: var(--na-text);
+      font: 500 0.8rem/1.4 var(--na-font-body);
+      transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+    }
+    .ws-site-modal .na-field input::placeholder { color: var(--na-text-muted); opacity: 0.65; }
+    .ws-site-modal .na-field input:hover { border-color: var(--na-ui-border-hover, var(--na-border-bright)); }
+    .ws-site-modal .na-field input:focus {
+      border-color: var(--na-accent);
+      background: var(--na-panel-solid);
+      box-shadow: 0 0 0 3px var(--na-accent-soft);
+    }
+    .ws-site-field-hint { margin: -0.1rem 0 0; color: var(--na-text-muted); font-size: 0.66rem; line-height: 1.45; }
+    .ws-site-modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin: 0;
+      padding: 1rem 1.45rem;
+      border-top: 1px solid var(--na-border);
+      background: color-mix(in srgb, var(--na-panel-solid) 92%, var(--na-accent) 3%);
+    }
+    .ws-site-modal-footer > span { color: var(--na-text-muted); font-size: 0.68rem; line-height: 1.45; }
+    .ws-site-modal-actions { display: flex; flex: 0 0 auto; gap: 0.55rem; }
+    .ws-site-modal-actions .na-btn { min-width: 88px; margin: 0; }
+    @media (max-width: 560px) {
+      #wsSiteConfig { padding: 12px; }
+      .ws-site-modal-head { padding: 1.1rem; }
+      .ws-site-modal-badge { display: none; }
+      .ws-site-modal-body { padding: 1.1rem; }
+      .ws-site-form-grid { grid-template-columns: 1fr; }
+      .ws-site-modal .na-field.full { grid-column: auto; }
+      .ws-site-modal-footer { align-items: stretch; flex-direction: column; padding: 1rem 1.1rem; }
+      .ws-site-modal-actions { justify-content: flex-end; }
+    }
     html.na-permissions-pending .na-nav-tabs,
     html.na-permissions-pending .na-view,
     html.na-permissions-pending .na-no-permissions { visibility: hidden; pointer-events: none; }
   </style>
-  <link rel="stylesheet" href="/static/na-ui-refresh.css?v=ui-refresh-1" />
+  <link rel="stylesheet" href="/static/na-ui-refresh.css?v=ui-refresh-2" />
 </head>
 <body class="na-app">
   <div class="na-bg" aria-hidden="true">
@@ -250,15 +363,51 @@
 
   <div class="na-modal-backdrop" id="wsSiteConfig" hidden>
     <div class="na-modal ws-site-modal" role="dialog" aria-modal="true" aria-labelledby="wsSiteConfigTitle">
-      <h3 id="wsSiteConfigTitle">新增站点配置</h3>
-      <label class="na-field"><span class="na-field-label">站点名称</span><input id="wsSiteLabel" autocomplete="off" placeholder="例如：生产站 / 测试站" /></label>
-      <label class="na-field"><span class="na-field-label">登录网址</span><input id="wsSiteBaseUrl" autocomplete="off" placeholder="https://..." /></label>
-      <label class="na-field"><span class="na-field-label">账号</span><input id="wsSiteUsername" autocomplete="off" placeholder="请输入账号" /></label>
-      <label class="na-field"><span class="na-field-label">密码</span><input id="wsSitePassword" type="password" autocomplete="new-password" placeholder="编辑时留空则保持原密码" /></label>
-      <label class="na-field"><span class="na-field-label">TOTP 密钥</span><input id="wsSiteTotp" autocomplete="off" placeholder="Base32 密钥或 otpauth://…；编辑时留空则保持原值" /></label>
-      <div class="na-toolbar">
-        <button type="button" class="na-btn na-btn-ghost" id="btnWsSiteConfigClose">取消</button>
-        <button type="button" class="na-btn na-btn-primary" id="btnWsSiteSave">保存站点</button>
+      <header class="ws-site-modal-head">
+        <div class="ws-site-modal-heading">
+          <span class="ws-site-modal-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4M7 9h4M7 12h7"></path>
+            </svg>
+          </span>
+          <div>
+            <span class="ws-site-modal-kicker">SITE CONNECTION</span>
+            <h3 id="wsSiteConfigTitle">新增站点配置</h3>
+            <p>维护工作台与 NA 信息共用的上游站点连接。</p>
+          </div>
+        </div>
+        <span class="ws-site-modal-badge">站点配置</span>
+      </header>
+      <div class="ws-site-modal-body">
+        <section class="ws-site-form-section" aria-label="基础信息">
+          <div class="ws-site-section-head">
+            <span class="ws-site-section-index">01</span>
+            <div><strong>基础信息</strong><small>用于识别站点并建立连接</small></div>
+          </div>
+          <div class="ws-site-form-grid">
+            <label class="na-field"><span class="na-field-label">站点名称</span><input id="wsSiteLabel" autocomplete="off" placeholder="例如：生产站 / 测试站" /></label>
+            <label class="na-field"><span class="na-field-label">账号</span><input id="wsSiteUsername" autocomplete="off" placeholder="请输入账号" /></label>
+            <label class="na-field full"><span class="na-field-label">登录网址</span><input id="wsSiteBaseUrl" type="url" autocomplete="off" placeholder="https://ai-gateway.example.com" /></label>
+          </div>
+        </section>
+        <section class="ws-site-form-section" aria-label="登录凭据">
+          <div class="ws-site-section-head">
+            <span class="ws-site-section-index">02</span>
+            <div><strong>登录凭据</strong><small>仅在需要更新时填写，留空不会覆盖原值</small></div>
+          </div>
+          <div class="ws-site-form-grid">
+            <label class="na-field"><span class="na-field-label">密码</span><input id="wsSitePassword" type="password" autocomplete="new-password" placeholder="未修改时请留空" /></label>
+            <label class="na-field"><span class="na-field-label">TOTP 密钥</span><input id="wsSiteTotp" autocomplete="off" placeholder="Base32 或 otpauth://…" /></label>
+          </div>
+          <p class="ws-site-field-hint">编辑站点时，密码和 TOTP 密钥留空则保持原值；不会回显已保存的凭据。</p>
+        </section>
+      </div>
+      <div class="na-toolbar ws-site-modal-footer">
+        <span>保存后，工作台与 NA 信息将同步使用新配置。</span>
+        <div class="ws-site-modal-actions">
+          <button type="button" class="na-btn na-btn-ghost" id="btnWsSiteConfigClose">取消</button>
+          <button type="button" class="na-btn na-btn-primary" id="btnWsSiteSave">保存站点</button>
+        </div>
       </div>
     </div>
   </div>
