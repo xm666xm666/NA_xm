@@ -17,7 +17,9 @@ metadata:
   name: na-xm-web
   namespace: na-xm
 spec:
-  replicas: 2
+  replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: na-xm-web
@@ -71,3 +73,21 @@ spec:
             limits:
               cpu: "2"
               memory: 2Gi
+          volumeMounts:
+            - name: excel
+              mountPath: /app/excel
+      volumes:
+        - name: excel
+          persistentVolumeClaim:
+            claimName: na-xm-excel
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: na-xm-excel
+  namespace: na-xm
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi

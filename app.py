@@ -47,25 +47,40 @@ BATCH_CONFIG = BATCH_DIR / "config.json"
 ENV_DIR = NEW_DIR / "env"
 ENV_SITES_FILE = ENV_DIR / "sites.json"
 ENV_UPSTREAM_FILE = ENV_DIR / "upstream.json"
-EXCEL_DIR = NEW_DIR / "excel"
 _LIB_LOCK = threading.RLock()
 
 
 def _ensure_excel_dir() -> Path:
-    EXCEL_DIR.mkdir(parents=True, exist_ok=True)
-    return EXCEL_DIR
+    return _ensure_user_excel_dir()
 
 
-def _store_excel_bytes(filename: str, data: bytes) -> Path:
+def _workspace_dir(user_id: int | None = None) -> Path:
+    if user_id is None:
+        user = IDENTITY.current_user()
+        user_id = int(user.id) if user and getattr(user, "id", None) is not None else None
+    if user_id is None:
+        return NEW_DIR
+    return NEW_DIR / "excel" / "users" / str(int(user_id))
+
+
+def _ensure_user_excel_dir(user_id: int | None = None) -> Path:
+    path = _workspace_dir(user_id) / "excel"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _store_excel_bytes(filename: str, data: bytes, *, user_id: int | None = None) -> Path:
     safe_name = Path(str(filename or "")).name
     if not safe_name:
         raise ValueError("Excel 文件名无效")
-    path = _ensure_excel_dir() / safe_name
+    path = _ensure_user_excel_dir(user_id) / safe_name
     path.write_bytes(data)
     return path
 
 
 def _rel_to_root(path: Path) -> str:
+    if path.parent.name == "excel":
+        return f"excel/{path.name}"
     return str(path.relative_to(NEW_DIR)).replace("\\", "/")
 
 
@@ -1886,7 +1901,12 @@ def _resolve_volc_credentials(body: dict[str, Any]) -> tuple[str, str, str]:
     return ak, sk, region
 
 
-def _run_volc_collect(body: dict[str, Any], *, use_real_token_reference: bool = True) -> tuple[Any, str]:
+def _run_volc_collect(
+    body: dict[str, Any],
+    *,
+    use_real_token_reference: bool = True,
+    project_dir: Path | None = None,
+) -> tuple[Any, str]:
     """采集火山云。成功返回 (stats, "")，失败返回 (None, message)。"""
     ak, sk, region = _resolve_volc_credentials(body)
     if not ak or not sk:
@@ -1902,7 +1922,7 @@ def _run_volc_collect(body: dict[str, Any], *, use_real_token_reference: bool = 
     real_token_by_ep: dict = {}
     real_token_file = ""
     if include_api_keys and use_real_token_reference:
-        real_path = BATCH["find_real_token_reference"](NEW_DIR / "excel")
+        real_path = BATCH["find_real_token_reference"]((project_dir or _workspace_dir()) / "excel")
         if real_path is not None:
             real_token_by_ep = BATCH["load_real_tokens_by_deploy_id"](real_path)
             real_token_file = real_path.name
@@ -2038,7 +2058,7 @@ def _optional_source_excel(raw: Any) -> Path | None:
     if not text:
         return None
     _ensure_batch()
-    return BATCH["resolve_excel_path"](NEW_DIR, text)
+    return BATCH["resolve_excel_path"](_workspace_dir(), text)
 
 
 def _excel_query_path(*keys: str, fallback: Path | None = None, expected_kind: str | None = None) -> Path | None:
@@ -2051,9 +2071,9 @@ def _excel_query_path(*keys: str, fallback: Path | None = None, expected_kind: s
     for key in keys:
         raw = request.args.get(key)
         if raw:
-            path = BATCH["resolve_excel_path"](NEW_DIR, raw)
+            path = BATCH["resolve_excel_path"](_workspace_dir(), raw)
             if expected_kind:
-                actual_kind = BATCH["artifact_kind_for_filename"](NEW_DIR, path.name)
+                actual_kind = BATCH["artifact_kind_for_filename"](_workspace_dir(), path.name)
                 if actual_kind != expected_kind:
                     raise ValueError("所选文件不属于当前功能")
             return path
@@ -2104,7 +2124,7 @@ def _fill_overview_channel_keys(
         try:
             result, _saved = BATCH["fill_missing_channel_keys"](
                 site=site,
-                root_dir=NEW_DIR,
+                root_dir=_workspace_dir(),
                 excel_path=excel_path,
             )
             fills.append(result)
@@ -2140,7 +2160,7 @@ def _collect_gateway_workbook(body: dict[str, Any]) -> tuple[Path | None, str, A
     try:
         stats, saved = BATCH["run_data_summary_collect"](
             sites=sites,
-            excel_path=BATCH["default_excel_path"](NEW_DIR),
+            excel_path=BATCH["default_excel_path"](_workspace_dir()),
             include_keys=include_keys,
             output_path=tmp,
         )
@@ -2197,7 +2217,7 @@ def api_upstream_config():
 @app.get("/api/upstream/volc/info")
 def api_upstream_volc_info():
     _ensure_batch()
-    excel_path = BATCH["latest_upstream_excel_path"](NEW_DIR)
+    excel_path = BATCH["latest_upstream_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     stats = BATCH["upstream_workbook_stats"](excel_path) if exists else {"rows": 0, "sheet": BATCH["SHEET_VOLC"]}
     return jsonify(
@@ -2309,7 +2329,7 @@ def api_upstream_volc_collect():
             }
         ), 400
 
-    excel_path = BATCH["build_upstream_path"](NEW_DIR)
+    excel_path = BATCH["build_upstream_path"](_workspace_dir())
     BATCH["save_upstream_workbook"](excel_path, stats.rows)
     rel = _rel_to_root(excel_path)
     ok = stats.projects_failed == 0
@@ -2334,7 +2354,7 @@ def api_upstream_volc_collect():
 def api_upstream_volc_download():
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_upstream_excel_path"](NEW_DIR), expected_kind="upstream")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_upstream_excel_path"](_workspace_dir()), expected_kind="upstream")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():
@@ -2806,7 +2826,7 @@ def api_upstream_rolling_update_all_endpoints():
 @app.get("/api/upstream/bill/info")
 def api_upstream_bill_info():
     _ensure_batch()
-    excel_path = BATCH["latest_bill_excel_path"](NEW_DIR)
+    excel_path = BATCH["latest_bill_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     stats = BATCH["bill_workbook_stats"](excel_path) if exists else {"rows": 0, "sheet": BATCH["SHEET_BILL_DAY"]}
     return jsonify(
@@ -2844,7 +2864,7 @@ def api_upstream_bill_collect():
     for period in periods:
         try:
             saved, stats = BATCH["run_volc_bill_export"](
-                NEW_DIR,
+                _workspace_dir(),
                 ak,
                 sk,
                 region=region,
@@ -2920,7 +2940,7 @@ def api_upstream_bill_collect():
 def api_upstream_bill_download():
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_bill_excel_path"](NEW_DIR), expected_kind="bill")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_bill_excel_path"](_workspace_dir()), expected_kind="bill")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():
@@ -2931,7 +2951,7 @@ def api_upstream_bill_download():
 @app.get("/api/upstream/azure/bill/info")
 def api_upstream_azure_bill_info():
     _ensure_batch()
-    excel_path = BATCH["latest_azure_bill_excel_path"](NEW_DIR)
+    excel_path = BATCH["latest_azure_bill_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     stats = BATCH["azure_bill_workbook_stats"](excel_path) if exists else {"rows": 0, "sheet": BATCH["SHEET_BILL_DAY"]}
     return jsonify(
@@ -2970,7 +2990,7 @@ def api_upstream_azure_bill_collect():
     for period in periods:
         try:
             saved, stats = BATCH["run_azure_bill_export"](
-                NEW_DIR,
+                _workspace_dir(),
                 cred["tenant_id"],
                 cred["client_id"],
                 cred["client_secret"],
@@ -3043,7 +3063,7 @@ def api_upstream_azure_bill_collect():
 def api_upstream_azure_bill_download():
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_azure_bill_excel_path"](NEW_DIR), expected_kind="bill_azure")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_azure_bill_excel_path"](_workspace_dir()), expected_kind="bill_azure")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():
@@ -3086,7 +3106,7 @@ def _run_azure_bill_collect(body: dict[str, Any], period: str) -> tuple[Any, str
 @app.get("/api/upstream/bill/combined/info")
 def api_upstream_bill_combined_info():
     _ensure_batch()
-    excel_path = BATCH["latest_combined_bill_excel_path"](NEW_DIR)
+    excel_path = BATCH["latest_combined_bill_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     stats = (
         BATCH["combined_bill_workbook_stats"](excel_path)
@@ -3141,7 +3161,7 @@ def _collect_combined_bill_one_month(body: dict[str, Any], period: str) -> tuple
             parts.append("Azure 未采集到账单" + (f"（{extra}）" if extra else ""))
         return None, "未写入汇总表：" + "；".join(parts) if parts else "未采集到任何账单数据"
 
-    excel_path = BATCH["build_combined_bill_path"](NEW_DIR, bill_period=period)
+    excel_path = BATCH["build_combined_bill_path"](_workspace_dir(), bill_period=period)
     BATCH["save_combined_bill_workbook"](excel_path, volc_stats, azure_stats)
     rel = _rel_to_root(excel_path)
     warnings: list[str] = []
@@ -3260,7 +3280,7 @@ def api_upstream_bill_collect_all():
 def api_upstream_bill_combined_download():
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_combined_bill_excel_path"](NEW_DIR), expected_kind="bill_combined")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_combined_bill_excel_path"](_workspace_dir()), expected_kind="bill_combined")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():
@@ -3271,7 +3291,7 @@ def api_upstream_bill_combined_download():
 @app.get("/api/upstream/azure/info")
 def api_upstream_azure_info():
     _ensure_batch()
-    excel_path = BATCH["latest_azure_upstream_excel_path"](NEW_DIR)
+    excel_path = BATCH["latest_azure_upstream_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     stats = BATCH["upstream_workbook_stats"](excel_path) if exists else {"rows": 0, "sheet": BATCH["SHEET_AZURE"]}
     return jsonify(
@@ -3347,7 +3367,7 @@ def api_upstream_azure_collect():
                 },
             }
         ), 400
-    excel_path = BATCH["build_azure_upstream_path"](NEW_DIR)
+    excel_path = BATCH["build_azure_upstream_path"](_workspace_dir())
     BATCH["save_upstream_workbook"](
         excel_path,
         stats.rows,
@@ -3377,7 +3397,7 @@ def api_upstream_azure_collect():
 def api_upstream_azure_download():
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_azure_upstream_excel_path"](NEW_DIR), expected_kind="upstream")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_azure_upstream_excel_path"](_workspace_dir()), expected_kind="upstream")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():
@@ -3389,7 +3409,7 @@ def api_upstream_azure_download():
 def api_upstream_combined_info():
     """最新一份「火山云 + Azure」汇总 Excel 摘要。"""
     _ensure_batch()
-    excel_path = BATCH["latest_combined_upstream_excel_path"](NEW_DIR)
+    excel_path = BATCH["latest_combined_upstream_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     stats = (
         BATCH["upstream_workbook_stats"](excel_path)
@@ -3461,7 +3481,7 @@ def api_upstream_collect_all():
             }
         ), 400
 
-    excel_path = BATCH["build_combined_upstream_path"](NEW_DIR)
+    excel_path = BATCH["build_combined_upstream_path"](_workspace_dir())
     BATCH["save_combined_upstream_workbook"](excel_path, volc_rows, azure_rows)
     rel = _rel_to_root(excel_path)
     warnings: list[str] = []
@@ -3510,7 +3530,7 @@ def api_upstream_collect_all():
 def api_upstream_combined_download():
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_combined_upstream_excel_path"](NEW_DIR), expected_kind="upstream")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_combined_upstream_excel_path"](_workspace_dir()), expected_kind="upstream")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():
@@ -3521,21 +3541,21 @@ def api_upstream_combined_download():
 @app.get("/api/overview/info")
 def api_overview_info():
     _ensure_batch()
-    excel_path = BATCH["latest_overview_excel_path"](NEW_DIR)
+    excel_path = BATCH["latest_overview_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     stats = (
         BATCH["overview_workbook_stats"](excel_path)
         if exists
         else {"rows": 0, "sheet": BATCH["SHEET_INDEX"], "sheets": {}, "total_rows": 0, "volc_rows": 0, "azure_rows": 0}
     )
-    gw = BATCH["resolve_gateway_source"](NEW_DIR)
-    sources = BATCH["describe_overview_sources"](NEW_DIR)
+    gw = BATCH["resolve_gateway_source"](_workspace_dir())
+    sources = BATCH["describe_overview_sources"](_workspace_dir())
     key_status = BATCH["scan_channel_key_status"](excel_path if exists else None)
     source_key_status = BATCH["scan_channel_key_status"](gw)
-    analysis_path = BATCH["latest_analysis_excel_path"](NEW_DIR)
+    analysis_path = BATCH["latest_analysis_excel_path"](_workspace_dir())
     analysis_exists = bool(analysis_path and analysis_path.exists())
     analysis_stats = BATCH["analysis_workbook_stats"](analysis_path) if analysis_exists else {}
-    balance_path = BATCH["latest_balance_excel_for_analysis"](NEW_DIR)
+    balance_path = BATCH["latest_balance_excel_for_analysis"](_workspace_dir())
     return jsonify(
         {
             "success": True,
@@ -3605,7 +3625,7 @@ def api_overview_collect():
             }
         ), 400
 
-    excel_path = BATCH["build_overview_path"](NEW_DIR)
+    excel_path = BATCH["build_overview_path"](_workspace_dir())
     try:
         BATCH["save_overview_workbook"](
             excel_path,
@@ -3687,24 +3707,24 @@ def api_overview_fill_keys():
         return jsonify({"success": False, "message": "继续补全来源仅支持盘点表或总览表"}), 400
     excel_path = _optional_source_excel(body.get("source") or body.get("file"))
     if excel_path:
-        actual_kind = BATCH["artifact_kind_for_filename"](NEW_DIR, excel_path.name)
+        actual_kind = BATCH["artifact_kind_for_filename"](_workspace_dir(), excel_path.name)
         if actual_kind not in {"summary", "overview"}:
             return jsonify({"success": False, "message": "继续补全来源仅支持盘点表或总览表"}), 400
         if requested_kind and requested_kind != actual_kind:
             return jsonify({"success": False, "message": "继续补全来源类型与所选文件不一致"}), 400
     elif requested_kind == "summary":
-        excel_path = BATCH["latest_excel_path"](NEW_DIR)
+        excel_path = BATCH["latest_excel_path"](_workspace_dir())
     else:
-        excel_path = BATCH["latest_overview_excel_path"](NEW_DIR)
+        excel_path = BATCH["latest_overview_excel_path"](_workspace_dir())
     if not excel_path or not excel_path.exists():
         return jsonify({"success": False, "message": "请选择总览表或盘点表后再继续补全"}), 404
     try:
         result, saved_path = BATCH["fill_missing_channel_keys"](
             site=site,
-            root_dir=NEW_DIR,
+            root_dir=_workspace_dir(),
             excel_path=excel_path,
         )
-        saved_kind = BATCH["artifact_kind_for_filename"](NEW_DIR, saved_path.name)
+        saved_kind = BATCH["artifact_kind_for_filename"](_workspace_dir(), saved_path.name)
         if saved_kind == "overview":
             BATCH["refresh_overview_index"](saved_path)
         key_status = BATCH["scan_channel_key_status"](saved_path)
@@ -3736,14 +3756,14 @@ def api_overview_fill_source_status():
             excel_path = _excel_query_path(
                 "source",
                 "file",
-                fallback=BATCH["latest_excel_path"](NEW_DIR),
+                fallback=BATCH["latest_excel_path"](_workspace_dir()),
                 expected_kind="summary",
             )
         else:
             excel_path = _excel_query_path(
                 "source",
                 "file",
-                fallback=BATCH["latest_overview_excel_path"](NEW_DIR),
+                fallback=BATCH["latest_overview_excel_path"](_workspace_dir()),
                 expected_kind="overview",
             )
     except (ValueError, FileNotFoundError) as exc:
@@ -3767,7 +3787,7 @@ def api_overview_fill_source_status():
 def api_overview_download():
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_overview_excel_path"](NEW_DIR), expected_kind="overview")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_overview_excel_path"](_workspace_dir()), expected_kind="overview")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():
@@ -3786,7 +3806,7 @@ def api_overview_batch_export():
         excel_path = _excel_query_path(
             "file",
             "id",
-            fallback=BATCH["latest_overview_excel_path"](NEW_DIR),
+            fallback=BATCH["latest_overview_excel_path"](_workspace_dir()),
             expected_kind="overview",
         )
         if not excel_path or not excel_path.exists():
@@ -3812,15 +3832,15 @@ def api_overview_analyze():
     source_raw = body.get("source_overview") or body.get("source")
     try:
         if source_raw:
-            source = BATCH["resolve_excel_path"](NEW_DIR, source_raw)
+            source = BATCH["resolve_excel_path"](_workspace_dir(), source_raw)
         elif _allow_latest(body):
-            source = BATCH["latest_overview_excel_path"](NEW_DIR)
+            source = BATCH["latest_overview_excel_path"](_workspace_dir())
         else:
             return jsonify({"success": False, "message": "请选择总览文件，或传 allow_latest=1"}), 400
         balance = _optional_source_excel(body.get("source_balance"))
         policy = BATCH["load_policy"](NEW_DIR)
         saved, payload = BATCH["run_overview_analysis"](
-            NEW_DIR,
+            _workspace_dir(),
             source=source,
             policy=policy,
             balance_path=balance,
@@ -3880,7 +3900,7 @@ def api_overview_analyze():
 def api_overview_analyze_download():
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_analysis_excel_path"](NEW_DIR), expected_kind="analysis")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_analysis_excel_path"](_workspace_dir()), expected_kind="analysis")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():
@@ -3894,7 +3914,7 @@ def api_artifacts():
     kind = str(request.args.get("kind") or "").strip()
     try:
         limit = int(request.args.get("limit") or 20)
-        items = BATCH["list_artifacts"](NEW_DIR, kind, limit=limit)
+        items = BATCH["list_artifacts"](_workspace_dir(), kind, limit=limit)
     except (TypeError, ValueError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     return jsonify({"success": True, "data": {"kind": kind, "items": items}})
@@ -3910,7 +3930,7 @@ def api_artifacts_download():
     if not excel_path or not excel_path.exists():
         return jsonify({"success": False, "message": "请指定要下载的产物文件"}), 400
     requested_kind = str(request.args.get("kind") or "").strip().lower()
-    actual_kind = BATCH["artifact_kind_for_filename"](NEW_DIR, excel_path.name)
+    actual_kind = BATCH["artifact_kind_for_filename"](_workspace_dir(), excel_path.name)
     required_feature = artifact_feature(actual_kind)
     user = IDENTITY.current_user()
     is_superadmin = bool(user and user.role == ROLE_SUPERADMIN)
@@ -4000,7 +4020,7 @@ def api_workspace_summary():
         required_feature = artifact_feature(kind)
         if not required_feature or not IDENTITY.has_feature(required_feature):
             continue
-        items = BATCH["list_artifacts"](NEW_DIR, kind, limit=1)
+        items = BATCH["list_artifacts"](_workspace_dir(), kind, limit=1)
         artifact_items[kind] = items
         artifacts.extend(items)
 
@@ -4018,8 +4038,8 @@ def api_workspace_summary():
         up_no_down_open = None
         if analysis_file:
             try:
-                path = BATCH["resolve_excel_path"](NEW_DIR, analysis_file)
-                payload = BATCH["load_analysis_payload"](path, NEW_DIR)
+                path = BATCH["resolve_excel_path"](_workspace_dir(), analysis_file)
+                payload = BATCH["load_analysis_payload"](path, _workspace_dir())
                 pending_high = payload.get("pending_high")
                 hold_count = payload.get("hold_count")
                 open_count = payload.get("open_count")
@@ -4182,14 +4202,14 @@ def api_hygiene_actions():
     raw = request.args.get("file") or request.args.get("id") or ""
     try:
         if raw:
-            path = BATCH["resolve_excel_path"](NEW_DIR, raw)
+            path = BATCH["resolve_excel_path"](_workspace_dir(), raw)
         elif _allow_latest():
-            path = BATCH["latest_analysis_excel_path"](NEW_DIR)
+            path = BATCH["latest_analysis_excel_path"](_workspace_dir())
             if not path:
                 raise FileNotFoundError("尚未生成智能分析表")
         else:
             return jsonify({"success": False, "message": "请选择分析表，或传 allow_latest=1"}), 400
-        payload = BATCH["load_analysis_payload"](path, NEW_DIR)
+        payload = BATCH["load_analysis_payload"](path, _workspace_dir())
     except FileNotFoundError as exc:
         return jsonify({"success": False, "message": str(exc)}), 404
     except ValueError as exc:
@@ -4215,8 +4235,8 @@ def _hygiene_env_body(env: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _hygiene_status_request(body: dict[str, Any], action: str):
-    path = BATCH["resolve_excel_path"](NEW_DIR, body.get("file") or body.get("id") or "")
-    payload = BATCH["load_analysis_payload"](path, NEW_DIR)
+    path = BATCH["resolve_excel_path"](_workspace_dir(), body.get("file") or body.get("id") or "")
+    payload = BATCH["load_analysis_payload"](path, _workspace_dir())
     if action == "enable":
         selected = BATCH["select_enable_actions"](payload, body.get("keys"))
         preview = BATCH["preview_enable_from_actions"](selected)
@@ -4328,9 +4348,9 @@ def _hygiene_confirm_status(action: str):
         if action == "enable":
             enabled_keys = {str(key) for key in preview.get("action_keys") or []}
             enabled_rows = [row for row in selected if str(row.get("key") or "") in enabled_keys]
-            BATCH["mark_actions_enabled"](NEW_DIR, path.name, enabled_rows)
+            BATCH["mark_actions_enabled"](_workspace_dir(), path.name, enabled_rows)
         else:
-            BATCH["mark_actions_done"](NEW_DIR, path.name, [str(r.get("key")) for r in selected if r.get("key")])
+            BATCH["mark_actions_done"](_workspace_dir(), path.name, [str(r.get("key")) for r in selected if r.get("key")])
 
     if dry_run:
         message = "预启用完成，请确认清单" if action == "enable" else "预禁用完成，请确认清单"
@@ -4565,7 +4585,7 @@ def _enrich_job_from_env(job: Any) -> None:
 def _agent_collect_upstream(project_dir: Path) -> dict[str, Any]:
     """智能体⑤：一键采集火山 + Azure，写入上游汇总表。无凭证/无数据则跳过。"""
     _ensure_batch()
-    volc_stats, volc_err = _run_volc_collect({})
+    volc_stats, volc_err = _run_volc_collect({}, project_dir=project_dir)
     azure_stats, azure_err = _run_azure_collect({})
     volc_rows = list(getattr(volc_stats, "rows", None) or []) if volc_stats is not None else []
     azure_rows = list(getattr(azure_stats, "rows", None) or []) if azure_stats is not None else []
@@ -4736,7 +4756,7 @@ def _agent_options(options: dict, *, require_confirm_default: bool) -> dict:
     }
 
 
-def _load_agent_job_deps():
+def _load_agent_job_deps(project_dir: Path = NEW_DIR):
     """返回按次重载的 agent/batch 调用包装，避免后台线程执行时 lib 被其它请求替换。"""
 
     def extract_fn(raw_text: str, *, use_llm: bool = True, llm_config: dict | None = None):
@@ -4783,7 +4803,18 @@ def _load_agent_job_deps():
         "agent_build_overview": _agent_locked_op(_agent_build_overview),
         "agent_run_analysis": _agent_locked_op(_agent_run_analysis),
     }
-    return extract_fn, plan_fn, batch_snapshot, NEW_DIR
+    return extract_fn, plan_fn, batch_snapshot, project_dir
+
+
+def _start_agent_job_thread(job, *, start_from: str | None = None):
+    import agent_jobs
+
+    project_dir = _workspace_dir(job.owner_user_id)
+    return agent_jobs.start_job_thread(
+        job.id,
+        lambda: _load_agent_job_deps(project_dir),
+        start_from=start_from,
+    )
 
 
 def _agent_owner_scope() -> tuple[int | None, bool]:
@@ -4875,7 +4906,7 @@ def api_agent_jobs_create():
 
     auto_start = bool(body.get("auto_start", True))
     if auto_start:
-        agent_jobs.start_job_thread(job.id, _load_agent_job_deps)
+        _start_agent_job_thread(job)
     return jsonify({"success": True, "job_id": job.id, "job": job.to_dict()}), 201
 
 
@@ -4948,10 +4979,10 @@ def api_agent_job_artifact_download(job_id: str, kind: str):
     if not candidates:
         return jsonify({"success": False, "message": "该任务没有匹配的产物"}), 404
     try:
-        excel_path = BATCH["resolve_excel_path"](NEW_DIR, candidates[-1])
+        excel_path = BATCH["resolve_excel_path"](_workspace_dir(job.owner_user_id), candidates[-1])
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 404
-    actual_kind = BATCH["artifact_kind_for_filename"](NEW_DIR, excel_path.name)
+    actual_kind = BATCH["artifact_kind_for_filename"](_workspace_dir(), excel_path.name)
     required_feature = artifact_feature(actual_kind)
     if actual_kind != requested_kind:
         return jsonify({"success": False, "message": "产物类型与任务记录不一致"}), 404
@@ -5041,7 +5072,7 @@ def api_agent_jobs_confirm(job_id: str):
     auto_resume = bool(body.get("auto_resume", False))
     if auto_resume and job.confirmed and job.status == "waiting_confirm":
         job.cancel_requested = False
-        agent_jobs.start_job_thread(job.id, _load_agent_job_deps, start_from=job.checkpoint or "batch")
+        _start_agent_job_thread(job, start_from=job.checkpoint or "batch")
     return jsonify({"success": True, "job": job.to_dict()})
 
 
@@ -5064,7 +5095,7 @@ def api_agent_jobs_start(job_id: str):
     job.cancel_requested = False
     if job.status == "waiting_confirm" and not job.confirmed:
         return jsonify({"success": False, "message": "请先 confirm 渠道行"}), 400
-    agent_jobs.start_job_thread(job.id, _load_agent_job_deps, start_from=start_from)
+    _start_agent_job_thread(job, start_from=start_from)
     return jsonify({"success": True, "job": job.to_dict()})
 
 
@@ -5105,7 +5136,7 @@ def api_agent_jobs_retry(job_id: str):
     _enrich_job_from_env(job)
     auto_start = bool(body.get("auto_start", True))
     if auto_start:
-        agent_jobs.start_job_thread(job.id, _load_agent_job_deps, start_from=job.checkpoint)
+        _start_agent_job_thread(job, start_from=job.checkpoint)
     return jsonify({"success": True, "job": job.to_dict()})
 
 
@@ -5127,7 +5158,7 @@ def api_agent_run():
     except ValueError as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
 
-    agent_jobs.start_job_thread(job.id, _load_agent_job_deps)
+    _start_agent_job_thread(job)
 
     deadline = _time.time() + 600
     while _time.time() < deadline:
@@ -5136,7 +5167,7 @@ def api_agent_run():
         if job.status == "waiting_confirm":
             # 同步模式若仍进入门禁，自动确认继续
             agent_jobs.confirm_job(job.id, job.channel_lines)
-            agent_jobs.start_job_thread(job.id, _load_agent_job_deps, start_from=job.checkpoint or "batch")
+            _start_agent_job_thread(job, start_from=job.checkpoint or "batch")
         with job._cond:
             job._cond.wait(timeout=0.5)
 
@@ -5286,11 +5317,12 @@ _LOG_EXPORT_JOBS_LOCK = threading.Lock()
 
 
 def _latest_logs_export_path() -> Path | None:
-    if not EXCEL_DIR.exists():
+    excel_dir = _ensure_excel_dir()
+    if not excel_dir.exists():
         return None
     files = [
         path
-        for path in EXCEL_DIR.iterdir()
+        for path in excel_dir.iterdir()
         if path.is_file() and _LOG_EXPORT_FILE_RE.fullmatch(path.name)
     ]
     if not files:
@@ -5408,6 +5440,14 @@ def _purge_log_export_jobs() -> None:
             _LOG_EXPORT_JOBS.pop(key, None)
 
 
+def _get_log_export_job_for_request(job_id: str) -> dict[str, Any] | None:
+    owner_user_id, include_all = _agent_owner_scope()
+    job = _LOG_EXPORT_JOBS.get(job_id)
+    if not job or (not include_all and job.get("owner_user_id") != owner_user_id):
+        return None
+    return job
+
+
 @app.post("/api/logs-export")
 def logs_export():
     """启动后台导出任务，立即返回 job_id；进度用 GET /api/logs-export/jobs/<id> 轮询。"""
@@ -5419,6 +5459,8 @@ def logs_export():
     except ValueError as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
 
+    owner_user_id, _include_all = _agent_owner_scope()
+    dest_dir = _ensure_user_excel_dir(owner_user_id)
     job_id = str(uuid.uuid4())
     cancel_event = threading.Event()
     job = {
@@ -5431,6 +5473,7 @@ def logs_export():
         "download": "",
         "is_admin": None,
         "error": "",
+        "owner_user_id": owner_user_id,
         "cancel": cancel_event,
         "updated_at": time.time(),
     }
@@ -5465,7 +5508,7 @@ def logs_export():
                 export_format=export_format,
                 progress=progress,
                 cancel=should_cancel,
-                dest_dir=_ensure_excel_dir(),
+                dest_dir=dest_dir,
             )
             if should_cancel():
                 raise RuntimeError("已终止导出")
@@ -5491,7 +5534,7 @@ def logs_export():
                 )
                 return
             if result.data:
-                _store_excel_bytes(result.filename, result.data)
+                _store_excel_bytes(result.filename, result.data, user_id=owner_user_id)
             done_message = "导出完成（网关直接导出）" if result.direct_export else "导出完成"
             if result.model_query and result.gateway_total > result.total:
                 done_message = (
@@ -5530,7 +5573,7 @@ def logs_export_job(job_id: str):
     if not _LOG_EXPORT_JOB_RE.fullmatch(job_id):
         return jsonify({"success": False, "message": "非法任务 ID"}), 400
     with _LOG_EXPORT_JOBS_LOCK:
-        job = _LOG_EXPORT_JOBS.get(job_id)
+        job = _get_log_export_job_for_request(job_id)
         if not job:
             return jsonify({"success": False, "message": "导出任务不存在或已过期"}), 404
         snapshot = _log_export_job_public(job)
@@ -5542,7 +5585,7 @@ def logs_export_job_cancel(job_id: str):
     if not _LOG_EXPORT_JOB_RE.fullmatch(job_id):
         return jsonify({"success": False, "message": "非法任务 ID"}), 400
     with _LOG_EXPORT_JOBS_LOCK:
-        job = _LOG_EXPORT_JOBS.get(job_id)
+        job = _get_log_export_job_for_request(job_id)
         if not job:
             return jsonify({"success": False, "message": "导出任务不存在或已过期"}), 404
         cancel_event = job.get("cancel")
@@ -5583,7 +5626,7 @@ def logs_export_download_latest():
 def logs_export_file(filename: str):
     if not _LOG_EXPORT_FILE_RE.fullmatch(filename):
         return jsonify({"success": False, "message": "非法文件名"}), 400
-    path = EXCEL_DIR / filename
+    path = _ensure_excel_dir() / filename
     if not path.is_file():
         return jsonify({"success": False, "message": "导出文件不存在或已清理"}), 404
     return _send_excel_attachment(path)
@@ -5592,10 +5635,10 @@ def logs_export_file(filename: str):
 @app.get("/api/data-summary/info")
 def data_summary_info():
     _reload_batch_modules()
-    excel_path = BATCH["latest_excel_path"](NEW_DIR)
+    excel_path = BATCH["latest_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     summary = BATCH["summary_workbook_stats"](excel_path) if exists else None
-    balance_path = BATCH["latest_balance_excel_path"](NEW_DIR)
+    balance_path = BATCH["latest_balance_excel_path"](_workspace_dir())
     balance_exists = bool(balance_path and balance_path.exists())
     return jsonify(
         {
@@ -5663,9 +5706,9 @@ def data_summary_collect():
     output_path = None
     raw_output = str(body.get("output_path") or body.get("target_file") or "").strip()
     if raw_output:
-        output_path = (NEW_DIR / raw_output.replace("\\", "/")).resolve()
+        output_path = (_workspace_dir() / raw_output.replace("\\", "/")).resolve()
         try:
-            output_path.relative_to(NEW_DIR.resolve())
+            output_path.relative_to(_workspace_dir().resolve())
         except ValueError:
             return jsonify({"success": False, "message": "output_path 无效"}), 400
         if output_path.suffix.lower() != ".xlsx":
@@ -5677,7 +5720,7 @@ def data_summary_collect():
         except ValueError:
             return jsonify({"success": False, "message": "output_path 须位于 excel/ 目录"}), 400
 
-    excel_path = BATCH["default_excel_path"](NEW_DIR)
+    excel_path = BATCH["default_excel_path"](_workspace_dir())
 
     try:
         stats, saved_path = BATCH["run_data_summary_collect"](
@@ -5735,7 +5778,7 @@ def data_summary_finalize():
     raw = str(body.get("path") or body.get("file") or body.get("output_path") or "").strip()
     if not raw:
         return jsonify({"success": False, "message": "缺少待发布文件路径"}), 400
-    path = (NEW_DIR / raw.replace("\\", "/")).resolve()
+    path = (_workspace_dir() / raw.replace("\\", "/")).resolve()
     try:
         path.relative_to(_ensure_excel_dir().resolve())
     except ValueError:
@@ -5771,7 +5814,7 @@ def data_summary_fill_keys():
     try:
         result, saved_path = BATCH["fill_missing_channel_keys"](
             site=site,
-            root_dir=NEW_DIR,
+            root_dir=_workspace_dir(),
             include_keys=False,
         )
         return jsonify(
@@ -5796,7 +5839,7 @@ def data_summary_download():
         excel_path = _excel_query_path(
             "file",
             "id",
-            fallback=BATCH["latest_excel_path"](NEW_DIR) or BATCH["default_excel_path"](NEW_DIR),
+            fallback=BATCH["latest_excel_path"](_workspace_dir()) or BATCH["default_excel_path"](_workspace_dir()),
             expected_kind="summary",
         )
     except (ValueError, FileNotFoundError) as exc:
@@ -6644,7 +6687,7 @@ def channel_balance_download():
     """下载所选或最新一份渠道余额 Excel。"""
     _ensure_batch()
     try:
-        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_balance_excel_path"](NEW_DIR), expected_kind="balance")
+        excel_path = _excel_query_path("file", "id", fallback=BATCH["latest_balance_excel_path"](_workspace_dir()), expected_kind="balance")
     except (ValueError, FileNotFoundError) as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     if not excel_path or not excel_path.exists():

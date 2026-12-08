@@ -39,6 +39,7 @@ env/hygiene_policy.json
 env/*.local.json
 deploy/k8s/secret.yaml
 excel/_hygiene_status.json
+excel/users/
 
 # 本地探测脚本
 excel/_*.py
