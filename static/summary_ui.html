@@ -98,21 +98,16 @@
         </div>
         <div class="na-stats" id="statsBar"><div class="na-stats-empty">采集后将显示各环境渠道/令牌统计</div></div>
         <div class="na-meta" id="fileMeta"></div>
-        <label class="na-check" style="display:inline-flex;align-items:center;gap:8px;margin:8px 0 4px;">
-          <input type="checkbox" id="includeKeys" />
-          包含渠道密钥（需二次验证，Root 账号）
-        </label>
         <p class="na-hint" style="margin:0 0 10px;">
           采集与「继续补全缺失项」会先检查各站登录会话。工作台「全局站点认证」成功后不再弹审查窗。
           已预置 <code>totp_secret</code> 的站点自动生成验证码；未预置时才弹窗填写当前 6 位码（约 30 秒有效，<strong>回车确认</strong>）。
           每次「一键采集」均<strong>实时拉取所选站点最新数据</strong>并新建一份带时间戳 Excel，不读取历史汇总表；同一次多站仅复用本次暂存文件。「继续补全缺失项」才更新最新那份。
-          若某环境工作表为空（例如只采过部分站点），点「继续补全缺失项」会<strong>从该站拉取渠道、令牌和密钥，追加进已有文件</strong>，不覆盖其它环境。非空表会同时补齐缺失<strong>密钥</strong>与<strong>近一月活跃</strong>，且只拉取一次渠道列表。
-          勾选「包含渠道密钥」时，即使登录无需 2FA 仍需二次验证（需 Root）。
-          含密钥时会<strong>一直拉取直到上游返回 429</strong> 再停；遇 429 后请等待窗口恢复再「继续补全缺失项」。
+          若某环境工作表为空（例如只采过部分站点），点「继续补全缺失项」会<strong>从该站拉取渠道和令牌，追加进已有文件</strong>，不覆盖其它环境。非空表会补齐缺失<strong>近一月活跃</strong>。
+          本页仅采集非密钥数据；Excel 保留密钥列，已有密钥不会被覆盖或清除。
         </p>
         <div class="na-toolbar">
           <button type="button" class="na-btn na-btn-primary" id="btnCollect"><span class="na-spinner"></span><span class="na-btn-label">一键采集并写入 Excel</span></button>
-          <button type="button" class="na-btn na-btn-secondary" id="btnFillKeys" title="对最新 Excel 补拉空密钥；某环境表为空时会拉取该站渠道/令牌/密钥并追加进已有文件">
+          <button type="button" class="na-btn na-btn-secondary" id="btnFillKeys" title="补全近一月活跃；某环境表为空时会拉取该站渠道和令牌并追加进已有文件">
             <span class="na-spinner" aria-hidden="true"></span>
             <svg class="na-btn-glyph" viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="5.5" cy="5.5" r="2.6"></circle>
@@ -606,12 +601,12 @@
       applyEnvSitesToUi(rows, { toast: true });
     };
 
-    async function inspectSitesAuth(sites, includeKeys) {
+    async function inspectSitesAuth(sites) {
       const payloadSites = sites.map((s) => ({ ...s, otp_code: "" }));
       const resp = await fetch("/api/data-summary/inspect-auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sites: withVerifySsl(payloadSites), include_keys: !!includeKeys }),
+        body: JSON.stringify({ sites: withVerifySsl(payloadSites), include_keys: false }),
       });
       const data = await resp.json();
       if (!data.success) throw new Error(data.message || "审查登录验证码失败");
@@ -713,7 +708,6 @@
       const sites = readSitesFromCards(true);
       if (!sites.length) { NAUi.showBanner("userBanner", "请至少填写一个站点地址", "warn"); return; }
       saveSites(sites);
-      const includeKeys = !!$("includeKeys")?.checked;
       const btn = $("btnCollect");
       btn.disabled = true;
       btn.classList.add("loading");
@@ -721,7 +715,7 @@
       NAUi.showBanner("userBanner", "正在审查各站登录验证码要求…", "info");
       let inspectItems = [];
       try {
-        inspectItems = await inspectSitesAuth(sites, includeKeys);
+        inspectItems = await inspectSitesAuth(sites);
       } catch (e) {
         addLog("审查失败: " + (e.message || e), "warn");
         NAUi.showBanner("userBanner", "审查失败: " + (e.message || e), "err");
@@ -758,19 +752,15 @@
         let result;
         if (siteNeedsOtpPrompt(inspect)) {
           result = await promptOtpRetryOnce(site, {
-            title: includeKeys
-              ? `二次验证 · ${envLabel}（${i + 1}/${sites.length}）`
-              : `登录两步验证 · ${envLabel}（${i + 1}/${sites.length}）`,
-            hint: includeKeys
-              ? "请输入该站点认证器当前 6 位码（约 30 秒有效）。输入后按 Enter 立即采集本站。"
-              : "请输入该站点认证器当前 6 位码或 8 位备用码（约 30 秒有效）。输入后按 Enter 立即采集本站。",
+            title: `登录两步验证 · ${envLabel}（${i + 1}/${sites.length}）`,
+            hint: "请输入该站点认证器当前 6 位码或 8 位备用码（约 30 秒有效）。输入后按 Enter 立即采集本站。",
             confirmLabel: "确认并采集",
             logSkip: `[${envLabel}] 已跳过（未填写验证码）`,
-            run: (s) => runCollect([s], includeKeys, collectOpts),
+            run: (s) => runCollect([s], collectOpts),
           });
         } else {
           addLog(`[${envLabel}] 无需验证码，直接采集`);
-          result = await runCollect([site], includeKeys, collectOpts);
+          result = await runCollect([site], collectOpts);
         }
         if (result?.cancelled) {
           cancelled = true;
@@ -817,7 +807,7 @@
         NAUi.showBanner("userBanner", "已取消数据汇总采集；已完成站点保留，可刷新文件列表查看", "warn");
         return;
       }
-      const kind = includeKeys ? "含密钥采集" : "采集";
+      const kind = "采集";
       if (failCount && okCount) {
         NAUi.showBanner("userBanner", `${kind}结束：成功 ${okCount} 个站点，失败/跳过 ${failCount} 个。请点「下载 Excel」获取已写入的完整文件`, "warn");
         addLog("请点「下载 Excel」下载完整文件（采集过程不会自动下载）", "ok");
@@ -835,7 +825,7 @@
       btn.disabled = true;
       btn.classList.add("loading");
       btn.setAttribute("aria-busy", "true");
-      NAUi.showBanner("userBanner", `正在补全 ${envLabel} 缺失密钥…`, "info");
+      NAUi.showBanner("userBanner", `正在补全 ${envLabel} 缺失项…`, "info");
       addLog(`[${envLabel}] 继续补全缺失项…`);
       let ok = false;
       let errorText = "";
@@ -888,11 +878,11 @@
       btn.disabled = true;
       btn.classList.add("loading");
       btn.setAttribute("aria-busy", "true");
-      addLog("正在审查各站补全密钥验证要求…");
-      NAUi.showBanner("userBanner", "正在审查各站登录/二次验证要求…", "info");
+      addLog("正在审查各站补全登录要求…");
+      NAUi.showBanner("userBanner", "正在审查各站登录要求…", "info");
       let inspectItems = [];
       try {
-        inspectItems = await inspectSitesAuth(sites, true);
+        inspectItems = await inspectSitesAuth(sites);
       } catch (e) {
         addLog("审查失败: " + (e.message || e), "warn");
         NAUi.showBanner("userBanner", "审查失败: " + (e.message || e), "err");
@@ -907,7 +897,7 @@
       logInspectItems(inspectItems);
       const confirmed = await confirmInspect(inspectItems);
       if (!confirmed) {
-        addLog("已取消补全密钥", "warn");
+        addLog("已取消补全缺失项", "warn");
         return;
       }
       const operation = NAUi.beginCancellable(btn, { cancelLabel: "取消补全", cancelMessage: "已取消补全缺失项" });
@@ -930,13 +920,13 @@
         if (siteNeedsOtpPrompt(inspect)) {
           result = await promptOtpRetryOnce(site, {
             title: `继续补全缺失项 · ${envLabel}（${i + 1}/${sites.length}）`,
-            hint: "该环境表已有数据则只补空密钥；表为空则拉取渠道、令牌和密钥并追加进已有 Excel。请输入当前 6 位码（约 30 秒有效）。",
+            hint: "该环境表已有数据则补齐近一月活跃；表为空则拉取渠道和令牌并追加进已有 Excel，不拉取渠道密钥。",
             confirmLabel: "确认并补全",
             logSkip: `[${envLabel}] 已跳过补全（未填写验证码）`,
             run: (s) => runFillKeys(s, { quietOtpError: true, operation }),
           });
         } else {
-          addLog(`[${envLabel}] 已预置 TOTP 或无需弹窗，直接补全密钥`);
+          addLog(`[${envLabel}] 已预置 TOTP 或无需弹窗，直接补全缺失项`);
           result = await runFillKeys(site, { quietOtpError: true, operation });
         }
         if (result?.cancelled) {
@@ -1120,28 +1110,24 @@
       });
     }
 
-    async function runCollect(sites, includeKeys, opts = {}) {
+    async function runCollect(sites, opts = {}) {
       const btn = $("btnCollect");
       btn.disabled = true;
       btn.classList.add("loading");
       setProgress(8, `准备采集 ${sites.length} 个站点…`);
-      NAUi.showBanner(
-        "userBanner",
-        includeKeys ? "正在二次验证并采集渠道密钥…" : "正在采集渠道与令牌…",
-        "info"
-      );
-      addLog(includeKeys ? "含密钥采集：先验证再拉取渠道 key…" : "正在采集渠道与令牌…");
+      NAUi.showBanner("userBanner", "正在采集渠道与令牌…", "info");
+      addLog("正在采集渠道与令牌…");
       let ok = false;
       let errorText = "";
       const request = (url, options) => opts.operation ? opts.operation.fetch(url, options) : fetch(url, options);
       try {
-        setProgress(35, includeKeys ? "正在验证并拉取密钥…" : "正在连接各站点…");
+        setProgress(35, "正在连接各站点…");
         const resp = await request("/api/data-summary/collect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             sites: withVerifySsl(sites),
-            include_keys: !!includeKeys,
+            include_keys: false,
             ...(opts.outputPath ? { output_path: opts.outputPath } : {}),
             ...(opts.staging ? { staging: true } : {}),
           }),
@@ -1154,10 +1140,7 @@
         if (data.data) {
           (data.data.site_results || []).forEach((site, i) => {
             setProgress(75 + ((i + 1) / (data.data.site_results.length || 1)) * 20, `[${site.env}] ${site.base_url || site.label}`);
-            const keyHint = includeKeys
-              ? ` · 密钥 ${site.keys_fetched || 0}` + (site.keys_failed ? `（失败 ${site.keys_failed}）` : "")
-              : "";
-            addLog(`[${site.env}] ${site.base_url || site.label} → 渠道 ${site.channels_fetched} / 令牌 ${site.tokens_fetched}${keyHint}`, "ok");
+            addLog(`[${site.env}] ${site.base_url || site.label} → 渠道 ${site.channels_fetched} / 令牌 ${site.tokens_fetched}`, "ok");
           });
         }
         setProgress(100, data.success ? "采集完成" : "采集结束（有失败）");
@@ -1172,7 +1155,7 @@
           NAUi.showBanner(
             "userBanner",
             rateLimited
-              ? (data.message || "登录/拉密钥被限流（429），请等待约 15～20 分钟后再试")
+              ? (data.message || "登录或数据采集被限流（429），请等待约 15～20 分钟后再试")
               : (data.message || "采集失败"),
             "err"
           );
@@ -1505,7 +1488,7 @@
       NAUi.showBanner("userBanner", "正在审查各站登录验证码要求…", "info");
       let inspectItems = [];
       try {
-        inspectItems = await inspectSitesAuth(sites, false);
+        inspectItems = await inspectSitesAuth(sites);
       } catch (e) {
         balAddLog("审查失败: " + (e.message || e), "warn");
         NAUi.showBanner("userBanner", "审查失败: " + (e.message || e), "err");
@@ -1626,7 +1609,7 @@
     syncBalButtons();
   </script>
 
-  <!-- 二次验证弹窗（登录 2FA / 导出渠道密钥） -->
+  <!-- 登录二次验证弹窗 -->
   <div class="na-modal-backdrop" id="otpModal" hidden>
     <div class="na-modal" role="dialog" aria-modal="true" aria-labelledby="otpModalTitle">
       <h3 id="otpModalTitle">登录两步验证</h3>

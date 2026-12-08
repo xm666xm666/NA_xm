@@ -924,13 +924,14 @@ def _bootstrap_empty_env_sheet(
     site: SiteConfig,
     src: Path,
     env: str,
+    include_keys: bool = True,
 ) -> tuple[dict[str, Any], Path]:
-    """该环境渠道表为空时：从站点拉取渠道+令牌+密钥，写入已有工作簿，不覆盖其它环境。"""
+    """该环境渠道表为空时：从站点拉取渠道和令牌，写入已有工作簿。"""
     type_labels = _build_type_label_map()
     fetched_env, channels, tokens, meta = fetch_site_data(
         site,
         type_labels=type_labels,
-        include_keys=True,
+        include_keys=include_keys,
     )
     env = fetched_env or env
     channel_env_rows, token_env_rows = _load_all_env_rows_from_excel(src)
@@ -941,11 +942,10 @@ def _bootstrap_empty_env_sheet(
     filled = int(meta.get("keys_fetched") or 0)
     pending = int(meta.get("keys_pending") or 0)
     warnings = list(meta.get("key_warnings") or [])
-    msg = (
-        f"[{env}] 工作表原为空，已从站点写入渠道 {len(channels)}、令牌 {len(tokens)}，"
-        f"补全密钥 {filled}"
-    )
-    if pending:
+    msg = f"[{env}] 工作表原为空，已从站点写入渠道 {len(channels)}、令牌 {len(tokens)}"
+    if include_keys:
+        msg += f"，补全密钥 {filled}"
+    if include_keys and pending:
         msg += f"，仍缺 {pending}"
     return {
         "env": env,
@@ -965,6 +965,7 @@ def fill_missing_channel_keys(
     site: SiteConfig,
     root_dir: Path,
     excel_path: Path | None = None,
+    include_keys: bool = True,
 ) -> tuple[dict[str, Any], Path]:
     """对指定 Excel（默认③最新网关汇总）补全某环境渠道密钥。
 
@@ -973,7 +974,7 @@ def fill_missing_channel_keys(
     ⑥ 传入总览文件路径时，只改渠道/令牌表，保留火山云 / Azure / 总览目录。
     """
     otp = str(site.otp_code or "").strip()
-    if not site_has_otp_source(site):
+    if include_keys and not site_has_otp_source(site):
         raise ValueError("继续补全密钥须填写二次验证码，或在 env/sites.json 预置 totp_secret")
     # 尽早校验账号，避免无 Excel 时才暴露缺密码
     _site_auth_payload(site, otp="")
@@ -982,7 +983,7 @@ def fill_missing_channel_keys(
     if src is None or not src.exists():
         src = build_timestamped_path(root_dir)
     if not src.exists():
-        raise FileNotFoundError("未找到 Excel，请先「一键采集」或「一键生成总览表」后再补全密钥")
+        raise FileNotFoundError("未找到 Excel，请先「一键采集」或「一键生成总览表」后再补全")
 
     env = detect_env(normalize_na_base_url(site.base_url), site.env)
     headers, rows = _try_read_channel_sheet_with_keys(src, env)
@@ -997,13 +998,17 @@ def fill_missing_channel_keys(
         row.setdefault("密钥", "")
 
     if not rows:
-        return _bootstrap_empty_env_sheet(site=site, src=src, env=env)
+        return _bootstrap_empty_env_sheet(site=site, src=src, env=env, include_keys=include_keys)
 
-    missing_names = [
-        str(r.get("名称") or "").strip()
-        for r in rows
-        if str(r.get("名称") or "").strip() and not str(r.get("密钥") or "").strip()
-    ]
+    missing_names = (
+        [
+            str(r.get("名称") or "").strip()
+            for r in rows
+            if str(r.get("名称") or "").strip() and not str(r.get("密钥") or "").strip()
+        ]
+        if include_keys
+        else []
+    )
     missing_activity = any(not str(r.get(ACTIVITY_HEADER) or "").strip() for r in rows)
     activity_missing_before = sum(1 for r in rows if not str(r.get(ACTIVITY_HEADER) or "").strip())
     if not missing_names and not missing_activity:
@@ -1012,12 +1017,16 @@ def fill_missing_channel_keys(
             "keys_fetched": 0,
             "keys_pending": 0,
             "activity_filled": False,
-            "message": f"[{env}] 没有缺失的密钥或近一月活跃",
+            "message": f"[{env}] 没有缺失的近一月活跃" if not include_keys else f"[{env}] 没有缺失的密钥或近一月活跃",
             "warnings": [],
         }, src
 
     client = NewAPIClient(normalize_na_base_url(site.base_url), verify_ssl=bool(site.verify_ssl))
-    auth = _authenticate_for_key_export(client, site, otp)
+    if include_keys:
+        auth = _authenticate_for_key_export(client, site, otp)
+    else:
+        auth = _site_auth_payload(site, otp=otp)
+        authenticate_client(client, auth)
     # 认证成功后把 cookie/token 会话再落盘，供下一轮少登录
     channels_raw = client.list_all_channels()
     name_to_ch = {
@@ -1087,7 +1096,7 @@ def fill_missing_channel_keys(
     stop_reason = str(key_meta.get("stop_reason") or "")
     wait_minutes = int(key_meta.get("wait_minutes") or 0)
     can_retry_soon = bool(key_meta.get("can_retry_soon"))
-    msg = f"[{env}] 补全密钥 {filled}/{len(missing_names)}"
+    msg = f"[{env}] 补全近一月活跃 {activity_filled_count}/{activity_missing_before}" if not include_keys else f"[{env}] 补全密钥 {filled}/{len(missing_names)}"
     if activity_filled_count or (not missing_names and activity_missing_before):
         if not missing_names:
             msg = f"[{env}] 补全近一月活跃 {activity_filled_count}/{activity_missing_before}"
@@ -1274,6 +1283,7 @@ def run_data_summary_collect(
     sites: list[SiteConfig],
     excel_path: Path,
     include_keys: bool = False,
+    include_key_column: bool = False,
     output_path: Path | None = None,
     staging: bool = False,
 ) -> tuple[CollectStats, Path]:
@@ -1388,7 +1398,7 @@ def run_data_summary_collect(
         return stats, fallback
 
     # 任一环境含密钥列则整表用 WITH_KEY 表头
-    use_key_headers = include_keys or any(
+    use_key_headers = include_key_column or include_keys or any(
         "密钥" in row for rows in channel_env_rows.values() for row in rows
     )
     channel_headers = CHANNEL_HEADERS_WITH_KEY if use_key_headers else CHANNEL_HEADERS

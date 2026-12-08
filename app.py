@@ -5657,21 +5657,7 @@ def data_summary_collect():
     if not sites:
         return jsonify({"success": False, "message": "请至少配置一个网站（地址 + 用户名 + 密码）"}), 400
 
-    include_keys = bool(body.get("include_keys") or body.get("include_channel_keys"))
-    if include_keys:
-        missing = [
-            (s.label or s.base_url)
-            for s in sites
-            if not BATCH["has_otp_source"](getattr(s, "otp_code", ""), totp_secret=getattr(s, "totp_secret", ""))
-        ]
-        if missing:
-            return jsonify(
-                {
-                    "success": False,
-                    "message": "含渠道密钥导出须为每个站点填写二次验证码（或在 env/sites.json 预置 totp_secret）："
-                    + "、".join(missing[:5]),
-                }
-            ), 400
+    include_keys = False
 
     staging = bool(body.get("staging"))
     output_path = None
@@ -5698,6 +5684,7 @@ def data_summary_collect():
             sites=sites,
             excel_path=excel_path,
             include_keys=include_keys,
+            include_key_column=True,
             output_path=output_path,
             staging=staging,
         )
@@ -5773,20 +5760,19 @@ def data_summary_finalize():
 
 @app.post("/api/data-summary/fill-keys")
 def data_summary_fill_keys():
-    """对最新 Excel 中缺失的渠道密钥分批补全（应对上游 CriticalRateLimit）。"""
+    """补全渠道、令牌及近一月活跃，保留密钥列但不拉取密钥。"""
     _reload_batch_modules()
     body = request.get_json(silent=True) or {}
     sites = BATCH["parse_summary_sites"](body.get("sites") or [])
     if len(sites) != 1:
         return jsonify({"success": False, "message": "继续补全缺失项请每次只选 1 个站点"}), 400
     site = sites[0]
-    if not BATCH["has_otp_source"](getattr(site, "otp_code", ""), totp_secret=getattr(site, "totp_secret", "")):
-        return jsonify({"success": False, "message": "请填写该站点的二次验证码，或在 env/sites.json 预置 totp_secret"}), 400
 
     try:
         result, saved_path = BATCH["fill_missing_channel_keys"](
             site=site,
             root_dir=NEW_DIR,
+            include_keys=False,
         )
         return jsonify(
             {

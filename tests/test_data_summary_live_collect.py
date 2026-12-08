@@ -50,3 +50,67 @@ def test_collect_rejects_finalized_output_path(monkeypatch, tmp_path):
     assert response.get_json()["success"] is False
     assert "实时拉取" in response.get_json()["message"]
     collect.assert_not_called()
+
+
+def test_collect_always_disables_channel_keys(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_reload_batch_modules", lambda: None)
+    monkeypatch.setattr(server, "NEW_DIR", tmp_path)
+    monkeypatch.setitem(
+        server.BATCH,
+        "parse_summary_sites",
+        lambda _raw: [SimpleNamespace(label="test", base_url="https://test.example.com")],
+    )
+    monkeypatch.setitem(server.BATCH, "default_excel_path", lambda root: root / "summary.xlsx")
+    stats = SimpleNamespace(
+        sites_ok=1,
+        sites_failed=0,
+        channels_added=1,
+        tokens_added=1,
+        duplicate_channels=0,
+        duplicate_tokens=0,
+        channels_skipped_duplicate=0,
+        tokens_skipped_duplicate=0,
+        channels_skipped_by_env=0,
+        tokens_skipped_by_env=0,
+        channels_in_sheet=1,
+        tokens_in_sheet=1,
+        site_results=[],
+        errors=[],
+        keys_fetched=0,
+        keys_failed=0,
+    )
+    collect = MagicMock(return_value=(stats, tmp_path / "summary.xlsx"))
+    monkeypatch.setitem(server.BATCH, "run_data_summary_collect", collect)
+
+    with server.app.test_request_context(
+        "/api/data-summary/collect",
+        method="POST",
+        json={"sites": [{"base_url": "https://test.example.com"}], "include_keys": True},
+    ):
+        response = server.data_summary_collect()
+
+    assert response.get_json()["data"]["include_keys"] is False
+    assert collect.call_args.kwargs["include_keys"] is False
+    assert collect.call_args.kwargs["include_key_column"] is True
+
+
+def test_fill_missing_items_never_requests_channel_keys(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_reload_batch_modules", lambda: None)
+    monkeypatch.setattr(server, "NEW_DIR", tmp_path)
+    monkeypatch.setitem(
+        server.BATCH,
+        "parse_summary_sites",
+        lambda _raw: [SimpleNamespace(label="test", base_url="https://test.example.com")],
+    )
+    fill = MagicMock(return_value=({"message": "补全完成"}, tmp_path / "summary.xlsx"))
+    monkeypatch.setitem(server.BATCH, "fill_missing_channel_keys", fill)
+
+    with server.app.test_request_context(
+        "/api/data-summary/fill-keys",
+        method="POST",
+        json={"sites": [{"base_url": "https://test.example.com"}]},
+    ):
+        response = server.data_summary_fill_keys()
+
+    assert response.get_json()["success"] is True
+    assert fill.call_args.kwargs["include_keys"] is False

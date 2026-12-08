@@ -283,6 +283,39 @@ def test_fill_missing_activity_without_key_fetch():
         assert rows[0][ACTIVITY_HEADER] == "m: 近一月无活跃"
 
 
+def test_non_key_fill_preserves_existing_key_column():
+    import tempfile
+
+    from lib.data_summary_exporter import save_workbook_data
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "excel").mkdir()
+        path = root / "excel" / "ai网关令牌及渠道列表_20260824140000.xlsx"
+        save_workbook_data(
+            path,
+            channel_env_rows={"test": [{"名称": "ch", "分组": "g", "模型列表": "m", "密钥": "existing-key"}]},
+            token_env_rows={"test": []},
+            channel_headers=CHANNEL_HEADERS_WITH_KEY,
+        )
+        site = SiteConfig(base_url="https://ai-cloud-test.example.com", username="root", password="secret", env="test")
+        client = MagicMock()
+        client.list_all_channels.return_value = [{"id": 8, "name": "ch", "models": "m"}]
+        client.fetch_channel_activity_stats.return_value = []
+        fetch_keys = MagicMock()
+        with patch("lib.data_summary.NewAPIClient", return_value=client), patch(
+            "lib.data_summary.authenticate_client", return_value={}
+        ), patch("lib.data_summary._fetch_channel_keys", fetch_keys):
+            result, saved = fill_missing_channel_keys(site=site, root_dir=root, excel_path=path, include_keys=False)
+
+        assert saved == path
+        assert result["keys_fetched"] == 0
+        fetch_keys.assert_not_called()
+        _, rows = _read_channel_sheet_with_keys(path, "test")
+        assert rows[0]["密钥"] == "existing-key"
+        assert rows[0][ACTIVITY_HEADER] == "m: 近一月无活跃"
+
+
 if __name__ == "__main__":
     test_channel_to_row_optional_key()
     test_fetch_force_verifies()
