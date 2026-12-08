@@ -1352,7 +1352,7 @@
       animation: fadeUp 0.32s ease both;
     }
   </style>
-  <link rel="stylesheet" href="/static/na-ui-refresh.css?v=ui-refresh-1" />
+  <link rel="stylesheet" href="/static/na-ui-refresh.css?v=ui-refresh-2" />
 </head>
 <body class="na-app batch-app">
   <div class="na-bg" aria-hidden="true">
@@ -1515,13 +1515,13 @@ sample-azure-test-gpt-x sample-azure-test Azure OpenAI sample-azure-test-gpt-x s
 
           <div class="actions">
             <button class="btn-secondary" id="btnLoadExample">载入示例</button>
-            <button class="btn-secondary" id="btnImport">导入文件</button>
+            <button class="btn-secondary btn-soft-info" id="btnImport">导入文件</button>
             <input type="file" id="fileInput" accept=".tsv,.csv,.txt" hidden />
             <button class="btn-primary" id="btnSubmit">
               <span class="btn-spinner"></span>
               <span class="btn-label">开始批量创建</span>
             </button>
-            <button class="btn-secondary" id="btnTestCreated" disabled title="对刚刚创建成功的渠道逐模型测试；失败会标出出错模型">
+            <button class="btn-secondary btn-info" id="btnTestCreated" disabled title="对刚刚创建成功的渠道逐模型测试；失败会标出出错模型">
               <span class="btn-spinner"></span>
               <span class="btn-label">一键测试</span>
             </button>
@@ -1535,8 +1535,8 @@ sample-azure-test-gpt-x sample-azure-test Azure OpenAI sample-azure-test-gpt-x s
               可从智能提取点「填入更新原配置」。须先<strong>预更新</strong>查看变更，再点「确认更新」。
             </div>
             <div class="actions">
-              <button class="btn-secondary" id="btnPreviewUpdateChannel">预更新</button>
-              <button class="btn-secondary" id="btnLoadChannelUpdateTemplate">导入更新模板</button>
+              <button class="btn-secondary btn-soft-info" id="btnPreviewUpdateChannel">预更新</button>
+              <button class="btn-secondary btn-soft-info" id="btnLoadChannelUpdateTemplate">导入更新模板</button>
               <button class="btn-primary" id="btnConfirmUpdateChannel" disabled>
                 <span class="btn-spinner"></span>
                 <span class="btn-label">确认更新</span>
@@ -1550,7 +1550,7 @@ sample-azure-test-gpt-x sample-azure-test Azure OpenAI sample-azure-test-gpt-x s
               Azure 渠道只读取 <code>AZURE_OPENAI_ENDPOINT</code>。已有备注会在<strong>下一行追加</strong>；相同地址已存在时跳过。备注超过 255 字符、或未填写地址的渠道不会更新，日志会指出渠道名称。
             </div>
             <div class="actions">
-              <button class="btn-secondary" id="btnPreviewChannelRemarkSync">一键同步 Base URL 到备注</button>
+              <button class="btn-secondary btn-info" id="btnPreviewChannelRemarkSync">一键同步 Base URL 到备注</button>
               <button class="btn-primary" id="btnConfirmChannelRemarkSync" disabled>
                 <span class="btn-spinner"></span>
                 <span class="btn-label">确认同步备注</span>
@@ -1564,18 +1564,18 @@ sample-azure-test-gpt-x sample-azure-test Azure OpenAI sample-azure-test-gpt-x s
             </div>
             <div class="actions">
               <span class="batch-ops-label">删除</span>
-              <button class="btn-secondary" id="btnPreviewDeleteChannel">预删除</button>
+              <button class="btn-secondary btn-soft-danger" id="btnPreviewDeleteChannel">预删除</button>
               <button class="btn-danger" id="btnConfirmDeleteChannel" disabled>确认删除</button>
             </div>
             <div class="actions">
               <span class="batch-ops-label">禁用</span>
-              <button class="btn-secondary" id="btnPreviewDisableChannel">预禁用</button>
-              <button class="btn-danger" id="btnConfirmDisableChannel" disabled>确认禁用</button>
+              <button class="btn-secondary btn-soft-warning" id="btnPreviewDisableChannel">预禁用</button>
+              <button class="btn-danger btn-warning" id="btnConfirmDisableChannel" disabled>确认禁用</button>
             </div>
             <div class="actions">
               <span class="batch-ops-label">启用</span>
-              <button class="btn-secondary" id="btnPreviewEnableChannel">预启用</button>
-              <button class="btn-primary" id="btnConfirmEnableChannel" disabled>
+              <button class="btn-secondary btn-soft-success" id="btnPreviewEnableChannel">预启用</button>
+              <button class="btn-primary btn-success" id="btnConfirmEnableChannel" disabled>
                 <span class="btn-label">确认启用</span>
               </button>
             </div>
@@ -1633,7 +1633,7 @@ demo-beta-test-ds-v3-样例丙	demo-beta-test	demo-beta-test-ds-v3	1000000
 
           <div class="actions">
             <button class="btn-secondary" id="btnLoadTokenExample">载入示例</button>
-            <button class="btn-secondary" id="btnImportToken">导入文件</button>
+            <button class="btn-secondary btn-soft-info" id="btnImportToken">导入文件</button>
             <input type="file" id="tokenFileInput" accept=".tsv,.csv,.txt" hidden />
             <button class="btn-primary" id="btnSubmitToken">
               <span class="btn-spinner"></span>
@@ -1647,8 +1647,8 @@ demo-beta-test-ds-v3-样例丙	demo-beta-test	demo-beta-test-ds-v3	1000000
               更新只切换令牌额度协议：v1.0.3 及以上更新自然月 Token 额度，老版本更新金额额度与「无限额度」开关。<strong>不会修改</strong>名称、分组、模型限制、模型级限流、IP 白名单、过期时间或密钥。须先<strong>预更新</strong>查看变更，再点「确认更新」。
             </div>
             <div class="actions">
-              <button class="btn-secondary" id="btnPreviewUpdateToken">预更新</button>
-              <button class="btn-secondary" id="btnLoadTokenUpdateTemplate">导入更新模板</button>
+              <button class="btn-secondary btn-soft-info" id="btnPreviewUpdateToken">预更新</button>
+              <button class="btn-secondary btn-soft-info" id="btnLoadTokenUpdateTemplate">导入更新模板</button>
               <button class="btn-primary" id="btnConfirmUpdateToken" disabled>
                 <span class="btn-spinner"></span>
                 <span class="btn-label">确认更新</span>
@@ -1662,18 +1662,18 @@ demo-beta-test-ds-v3-样例丙	demo-beta-test	demo-beta-test-ds-v3	1000000
             </div>
             <div class="actions">
               <span class="batch-ops-label">删除</span>
-              <button class="btn-secondary" id="btnPreviewDeleteToken">预删除</button>
+              <button class="btn-secondary btn-soft-danger" id="btnPreviewDeleteToken">预删除</button>
               <button class="btn-danger" id="btnConfirmDeleteToken" disabled>确认删除</button>
             </div>
             <div class="actions">
               <span class="batch-ops-label">禁用</span>
-              <button class="btn-secondary" id="btnPreviewDisableToken">预禁用</button>
-              <button class="btn-danger" id="btnConfirmDisableToken" disabled>确认禁用</button>
+              <button class="btn-secondary btn-soft-warning" id="btnPreviewDisableToken">预禁用</button>
+              <button class="btn-danger btn-warning" id="btnConfirmDisableToken" disabled>确认禁用</button>
             </div>
             <div class="actions">
               <span class="batch-ops-label">启用</span>
-              <button class="btn-secondary" id="btnPreviewEnableToken">预启用</button>
-              <button class="btn-primary" id="btnConfirmEnableToken" disabled>
+              <button class="btn-secondary btn-soft-success" id="btnPreviewEnableToken">预启用</button>
+              <button class="btn-primary btn-success" id="btnConfirmEnableToken" disabled>
                 <span class="btn-label">确认启用</span>
               </button>
             </div>
@@ -1820,7 +1820,7 @@ sample-azure-test
               删除须<strong>先预删除</strong>。仅移除分组配置（GroupRatio / UserUsableGroups），不删渠道/令牌；<code>default</code>、<code>auto</code> 不可删。
             </div>
             <div class="actions">
-              <button class="btn-secondary" id="btnPreviewDeleteGroups">预删除</button>
+              <button class="btn-secondary btn-soft-danger" id="btnPreviewDeleteGroups">预删除</button>
               <button class="btn-danger" id="btnConfirmDeleteGroups" disabled>确认删除</button>
             </div>
           </div>
@@ -1858,9 +1858,9 @@ sample-azure-test
           </div>
 
           <div class="actions" style="margin-top:8px;">
-            <button class="btn-secondary" id="btnLoadStatusList" type="button">加载类型清单</button>
-            <button class="btn-danger" id="btnTypeDisableAll" type="button">类型全部禁用</button>
-            <button class="btn-primary" id="btnTypeEnableAll" type="button">
+            <button class="btn-secondary btn-soft-info" id="btnLoadStatusList" type="button">加载类型清单</button>
+            <button class="btn-danger btn-warning" id="btnTypeDisableAll" type="button">类型全部禁用</button>
+            <button class="btn-primary btn-success" id="btnTypeEnableAll" type="button">
               <span class="btn-spinner"></span>
               <span class="btn-label">类型全部启用</span>
             </button>
@@ -1873,9 +1873,9 @@ sample-azure-test
 </textarea>
 
           <div class="actions" style="margin-top:8px;">
-            <button class="btn-secondary" id="btnPreviewByModels" type="button">按上游模型加载</button>
-            <button class="btn-danger" id="btnDisableSelected" type="button" disabled>禁用所选</button>
-            <button class="btn-primary" id="btnEnableSelected" type="button" disabled>
+            <button class="btn-secondary btn-soft-info" id="btnPreviewByModels" type="button">按上游模型加载</button>
+            <button class="btn-danger btn-warning" id="btnDisableSelected" type="button" disabled>禁用所选</button>
+            <button class="btn-primary btn-success" id="btnEnableSelected" type="button" disabled>
               <span class="btn-spinner"></span>
               <span class="btn-label">启用所选</span>
             </button>
