@@ -1,0 +1,461 @@
+body.na-app {
+  --na-ui-control: rgba(255, 255, 255, 0.055);
+  --na-ui-control-hover: rgba(255, 255, 255, 0.095);
+  --na-ui-control-active: rgba(255, 255, 255, 0.12);
+  --na-ui-border: rgba(148, 163, 184, 0.2);
+  --na-ui-border-hover: rgba(34, 211, 238, 0.38);
+  --na-ui-primary: #22d3ee;
+  --na-ui-primary-hover: #4bdef2;
+  --na-ui-primary-active: #16bfd8;
+  --na-ui-primary-text: #06232d;
+  --na-ui-danger: #dc3f4f;
+  --na-ui-danger-hover: #ed5261;
+  --na-ui-danger-active: #c93443;
+  --na-ui-danger-text: #ffffff;
+  --na-ui-surface: rgba(12, 20, 36, 0.82);
+  --na-ui-table-head: rgba(148, 163, 184, 0.075);
+  --na-ui-row-hover: rgba(34, 211, 238, 0.055);
+  --na-ui-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+}
+
+html[data-theme="light"] body.na-app {
+  --na-ui-control: #ffffff;
+  --na-ui-control-hover: #f5f7fc;
+  --na-ui-control-active: #edf0f7;
+  --na-ui-border: rgba(15, 23, 42, 0.15);
+  --na-ui-border-hover: rgba(79, 70, 229, 0.35);
+  --na-ui-primary: #4f46e5;
+  --na-ui-primary-hover: #4338ca;
+  --na-ui-primary-active: #3730a3;
+  --na-ui-primary-text: #ffffff;
+  --na-ui-danger: #dc2626;
+  --na-ui-danger-hover: #b91c1c;
+  --na-ui-danger-active: #991b1b;
+  --na-ui-danger-text: #ffffff;
+  --na-ui-surface: rgba(255, 255, 255, 0.96);
+  --na-ui-table-head: #f7f8fc;
+  --na-ui-row-hover: rgba(79, 70, 229, 0.045);
+  --na-ui-shadow: 0 10px 28px rgba(15, 23, 42, 0.065);
+}
+
+body.na-app :is(
+  .na-btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger
+) {
+  position: relative;
+  min-height: 38px;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-family: var(--na-font-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease,
+    box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
+}
+
+body.na-app :is(.na-btn-primary, .na-btn-accent, .btn-primary) {
+  border-color: color-mix(in srgb, var(--na-ui-primary) 82%, #ffffff);
+  background: var(--na-ui-primary);
+  color: var(--na-ui-primary-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+body.na-app :is(.na-btn-primary, .na-btn-accent, .btn-primary):hover:not(:disabled) {
+  border-color: var(--na-ui-primary-hover);
+  background: var(--na-ui-primary-hover);
+  color: var(--na-ui-primary-text);
+  box-shadow: 0 5px 16px var(--na-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform: translateY(-1px);
+}
+
+body.na-app :is(.na-btn-primary, .na-btn-accent, .btn-primary):active:not(:disabled) {
+  border-color: var(--na-ui-primary-active);
+  background: var(--na-ui-primary-active);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  transform: translateY(0);
+}
+
+body.na-app :is(.na-btn-secondary, .btn-secondary) {
+  border-color: var(--na-ui-border);
+  background: var(--na-ui-control);
+  color: var(--na-text);
+}
+
+body.na-app :is(.na-btn-secondary, .btn-secondary):hover:not(:disabled) {
+  border-color: var(--na-ui-border-hover);
+  background: var(--na-ui-control-hover);
+  color: var(--na-text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+  transform: translateY(-1px);
+}
+
+body.na-app :is(.na-btn-ghost, .btn-ghost) {
+  border-color: var(--na-ui-border);
+  background: transparent;
+  color: var(--na-text-muted);
+  box-shadow: none;
+}
+
+body.na-app :is(.na-btn-ghost, .btn-ghost):hover:not(:disabled) {
+  border-color: var(--na-ui-border-hover);
+  background: var(--na-accent-soft);
+  color: var(--na-text);
+  box-shadow: none;
+}
+
+body.na-app :is(.btn-danger, .platform-batch-delete) {
+  border-color: var(--na-ui-danger);
+  background: var(--na-ui-danger);
+  color: var(--na-ui-danger-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+body.na-app :is(.btn-danger, .platform-batch-delete):hover:not(:disabled) {
+  border-color: var(--na-ui-danger-hover);
+  background: var(--na-ui-danger-hover);
+  color: var(--na-ui-danger-text);
+  box-shadow: 0 5px 16px var(--na-danger-soft);
+  transform: translateY(-1px);
+}
+
+body.na-app :is(.btn-danger, .platform-batch-delete):active:not(:disabled) {
+  border-color: var(--na-ui-danger-active);
+  background: var(--na-ui-danger-active);
+  transform: translateY(0);
+}
+
+body.na-app :is(
+  .na-btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger
+):active:not(:disabled) {
+  transform: translateY(0);
+}
+
+body.na-app button:focus-visible {
+  outline: 2px solid var(--na-accent);
+  outline-offset: 2px;
+}
+
+body.na-app :is(
+  .na-btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger
+):disabled {
+  border-color: var(--na-ui-border);
+  background: var(--na-ui-control);
+  color: var(--na-text-muted);
+  opacity: 0.52;
+  box-shadow: none;
+  cursor: not-allowed;
+  filter: saturate(0.45);
+  transform: none;
+}
+
+body.na-app :is(.na-btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger).loading {
+  cursor: progress;
+}
+
+body.na-app .na-btn-compact,
+body.na-app .status-row-actions :is(.btn-primary, .btn-danger),
+body.na-app .row-actions button,
+body.na-app .api-key-actions button {
+  min-height: 30px;
+  padding: 0.34rem 0.62rem;
+  border-radius: 7px;
+  font-size: 0.72rem;
+}
+
+body.na-app .status-row-actions .btn-row-enable {
+  border-color: color-mix(in srgb, var(--na-ui-primary) 82%, #ffffff);
+  background: var(--na-ui-primary);
+  color: var(--na-ui-primary-text);
+}
+
+body.na-app .status-row-actions .btn-row-disable {
+  border-color: var(--na-ui-danger);
+  background: var(--na-ui-danger);
+  color: var(--na-ui-danger-text);
+}
+
+body.na-app :is(.na-toolbar, .actions, .platform-toolbar, .na-hygiene-toolbar, .na-modal-actions) {
+  gap: 0.55rem;
+  align-items: center;
+}
+
+body.na-app :is(.na-toolbar, .actions) > :is(.na-btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger) {
+  flex: 0 0 auto;
+}
+
+body.na-app .platform-batch-disable:not(:disabled) {
+  color: var(--na-warn);
+}
+
+body.na-app .platform-batch-test:not(:disabled),
+body.na-app .platform-batch-enable:not(:disabled) {
+  color: var(--na-accent);
+}
+
+body.na-app .na-panel,
+body.batch-app .panel {
+  border-color: var(--na-ui-border);
+  border-radius: 14px;
+  box-shadow: var(--na-ui-shadow);
+}
+
+body.na-app .na-panel {
+  background: var(--na-ui-surface);
+}
+
+body.na-app .na-panel:hover {
+  border-color: color-mix(in srgb, var(--na-ui-border) 65%, var(--na-accent));
+  box-shadow: var(--na-ui-shadow);
+  transform: none;
+}
+
+body.na-app .na-panel h2 {
+  letter-spacing: -0.01em;
+}
+
+body.na-app :is(.na-input, .na-select, .na-panel input, .na-panel textarea, .na-panel select) {
+  border-color: var(--na-ui-border);
+}
+
+body.na-app :is(.na-input, .na-select, .na-panel input, .na-panel textarea, .na-panel select):hover:not(:disabled) {
+  border-color: var(--na-ui-border-hover);
+}
+
+body.na-app :is(.na-input, .na-select, .na-panel input, .na-panel textarea, .na-panel select):focus-visible {
+  border-color: var(--na-accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--na-accent-soft);
+}
+
+body.na-app .na-table-wrap {
+  border-color: var(--na-ui-border);
+  background: var(--na-ui-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+body.na-app .na-table th {
+  padding: 0.65rem 0.6rem;
+  border-bottom-color: var(--na-ui-border);
+  background: var(--na-ui-table-head);
+  color: var(--na-text-muted);
+  font-size: 0.74rem;
+  font-weight: 650;
+  letter-spacing: 0.045em;
+}
+
+body.na-app .na-table td {
+  padding: 0.62rem 0.6rem;
+  border-bottom-color: var(--na-border);
+}
+
+body.na-app .na-table tbody tr:hover {
+  background: var(--na-ui-row-hover);
+}
+
+body.na-app .na-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+body.na-app .na-modal {
+  border-color: var(--na-ui-border);
+  border-radius: 14px;
+  background: var(--na-panel-solid);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.36);
+}
+
+body.na-app .na-toast {
+  border-color: var(--na-ui-border);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+}
+
+body.na-app .na-ws-stat,
+body.na-app .na-ws-card,
+body.na-app .na-ws-pulse-item {
+  position: relative;
+  border-color: var(--na-ui-border);
+  background: var(--na-ui-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  transition: border-color 180ms ease, background-color 180ms ease,
+    box-shadow 180ms ease, transform 180ms ease;
+}
+
+body.na-app .na-ws-stat {
+  border-radius: 12px;
+}
+
+body.na-app .na-ws-card {
+  border-radius: 12px;
+}
+
+body.na-app .na-ws-pulse-item {
+  border-radius: 10px;
+}
+
+body.na-app :is(.na-ws-stat, .na-ws-card, .na-ws-pulse-item):hover:not(:disabled) {
+  border-color: var(--na-ui-border-hover);
+  background: var(--na-panel-hover);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+  transform: translateY(-2px);
+}
+
+body.na-app :is(.na-ws-stat, .na-ws-card, .na-ws-pulse-item):active:not(:disabled) {
+  transform: translateY(0);
+}
+
+body.na-app .na-ws-card strong {
+  letter-spacing: -0.015em;
+}
+
+body.na-app .na-nav-tabs button,
+body.na-app .platform-tabs button,
+body.na-app .group-row button,
+body.na-app .env-site-switch .env-site-btn {
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease,
+    box-shadow 160ms ease, transform 160ms ease;
+}
+
+body.na-app .na-nav-tabs button.active,
+body.na-app .platform-tabs button.active,
+body.na-app .group-row button.active,
+body.na-app .env-site-switch .env-site-btn.active {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--na-accent) 12%, transparent);
+}
+
+body.batch-app .module-tabs {
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid var(--na-ui-border);
+  border-radius: 12px;
+  background: var(--na-ui-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+body.batch-app .module-tabs button {
+  min-height: 34px;
+  padding: 0.45rem 0.8rem;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
+body.batch-app .module-tabs button:hover:not(:disabled) {
+  border-color: var(--na-ui-border);
+  background: var(--na-ui-control-hover);
+  color: var(--text);
+}
+
+body.batch-app .module-tabs button.active {
+  border-color: var(--na-ui-border-hover);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  transform: none;
+}
+
+body.batch-app :is(.log-time-presets, .balance-presets) button {
+  min-height: 30px;
+  padding: 0.35rem 0.7rem;
+  border-color: var(--na-ui-border);
+  border-radius: 8px;
+  background: var(--na-ui-control);
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
+body.batch-app :is(.log-time-presets, .balance-presets) button:hover:not(:disabled) {
+  border-color: var(--na-ui-border-hover);
+  background: var(--na-ui-control-hover);
+  color: var(--text);
+}
+
+body.batch-app :is(.log-time-presets, .balance-presets) button.active {
+  border-color: var(--na-ui-border-hover);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+body.batch-app .status-list-toolbar {
+  gap: 0.55rem;
+  background: var(--na-ui-table-head);
+}
+
+body.batch-app .status-row:hover {
+  background: var(--na-ui-row-hover);
+}
+
+body.batch-app .delete-section {
+  border-top-color: color-mix(in srgb, var(--na-danger) 28%, transparent);
+}
+
+html[data-theme="light"] body.na-app .status-row-actions .btn-row-enable,
+html[data-theme="light"] body.na-app .status-row-actions .btn-primary {
+  border-color: var(--na-ui-primary) !important;
+  background: var(--na-ui-primary) !important;
+  color: var(--na-ui-primary-text) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="light"] body.na-app .status-row-actions .btn-row-disable,
+html[data-theme="light"] body.na-app .status-row-actions .btn-danger {
+  border-color: var(--na-ui-danger) !important;
+  background: var(--na-ui-danger) !important;
+  color: var(--na-ui-danger-text) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="light"] body.na-app .status-row-actions :is(.btn-primary, .btn-danger, .btn-row-enable, .btn-row-disable):disabled {
+  border-color: #cbd5e1 !important;
+  background: #e8edf3 !important;
+  color: #94a3b8 !important;
+  opacity: 1 !important;
+}
+
+html[data-theme="light"] body.na-app :is(.na-toast, .na-modal) {
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.14);
+}
+
+@media (max-width: 640px) {
+  body.na-app :is(.na-btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger) {
+    min-height: 40px;
+  }
+
+  body.na-app .na-btn-compact,
+  body.na-app .status-row-actions :is(.btn-primary, .btn-danger),
+  body.na-app .row-actions button,
+  body.na-app .api-key-actions button {
+    min-height: 34px;
+  }
+
+  body.na-app :is(.na-toolbar, .actions, .platform-toolbar, .na-hygiene-toolbar) {
+    align-items: stretch;
+  }
+
+  body.batch-app .module-tabs button {
+    min-height: 38px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.na-app :is(.na-btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger),
+  body.na-app :is(.na-ws-stat, .na-ws-card, .na-ws-pulse-item) {
+    transition: none;
+  }
+}
