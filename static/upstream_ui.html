@@ -107,10 +107,10 @@
         <span class="na-badge"><span class="na-badge-dot"></span>Step 5</span>
         采集云厂商上游资源（与③ AI 网关汇总<strong>相互独立</strong>）。
         可一次拉<strong>火山云 + Azure OpenAI</strong>写入同一工作簿（两张工作表），也可按厂商单独采集。
-        文件存放在 <code>excel/</code>。采集完成后请点「下载」获取完整文件，不会自动下载。
+        文件存放在当前用户的 <code>Excel</code> 目录。采集完成后请点「下载」获取完整文件，不会自动下载。
       </p>
       <p class="na-hint" style="margin-top:0.5rem">
-        汇总导出：<span class="na-file-chip" id="excelNameHint">excel/上游信息_汇总_年月日时分秒.xlsx</span>
+        汇总导出：<span class="na-file-chip" id="excelNameHint">当前用户 Excel 目录/上游信息_汇总_年月日时分秒.xlsx</span>
       </p>
     </header>
 
@@ -209,7 +209,7 @@
               对不上或没有环境词时，默认用项目里<strong>最老</strong>的一把明文 Key。
               没有 test Key 时，test 接入点改用 uat/dev，不会误挂到 prd；uat/dev 不会去抢 test Key。
               项目里只有一把环境 Key、其余是通用 Key 时：该环境只把<strong>最新</strong>接入点挂到这把 Key，旧接入点仍用通用 Key。
-              若 <code>excel/火山真实数据.xlsx</code> 存在，采集后按<strong>部署名</strong>把 API Key 改成真实表里的值。
+              若 <code>当前用户 Excel 目录/火山真实数据.xlsx</code> 存在，采集后按<strong>部署名</strong>把 API Key 改成真实表里的值。
               表末 <strong>API Key汇总</strong> 列出该项目下全部「名称 | API Key」（对齐控制台「查看 API Key」），同一项目各行内容相同，方便查询。
               最后一列 <strong>部署时间</strong> 取接入点 <code>CreateTime</code>；没有则从部署名 <code>ep-YYYYMMDDHHmmss</code> 解析。
               「项目方」按控制台约定写成 <code>项目名-负责人</code>；没有负责人时填 <code>N/A</code>（如 <code>AI-Drug-Research-N/A</code>）。「联系人」同步取负责人，没有则为 N/A。
@@ -316,7 +316,7 @@
               每个订阅的 IAM 都要给该应用加通用<strong>读者</strong>和<strong>认知服务用户</strong>（Cognitive Services User，拉密钥一）。
               账号<strong>标记</strong>名 <code>1</code> 会写入「项目」「负责人」（按<strong>最后一个</strong> <code>-</code> 拆开，项目名可含多个 <code>-</code>，负责人在最后；多人可用 <code>，</code> / <code>,</code> / <code>、</code>）；没有标记 1 则两列均为 <code>N/A</code>。功能/备注不采集。
               调用 ARM：<code>Accounts.list</code> → <code>Deployments.list</code> → <code>listKeys</code>。
-              写入 <code>excel/上游信息_Azure_时间戳.xlsx</code>，工作表 <code>Azure OpenAI</code>。
+              写入 <code>当前用户 Excel 目录/上游信息_Azure_时间戳.xlsx</code>，工作表 <code>Azure OpenAI</code>。
               列：订阅 / 区域 / Azure OpenAI / 部署名 / 模型名 / 模型版本 / 部署类型 / TPM / RPM / 接口 / 密钥一 / 项目 / 负责人 / 部署时间。
             </p>
           </details>
@@ -488,11 +488,11 @@
         combinedFileReady = !!info.exists;
         $("btnDownloadAll").disabled = !combinedFileReady;
         if (info.filename) {
-          $("excelNameHint").textContent = info.path || (`excel/${info.filename}`);
+          $("excelNameHint").textContent = info.path || info.filename;
           $("allFileMeta").textContent =
             `最新文件：${info.path} · ${info.sheet || "火山云 + Azure OpenAI"} · 火山 ${info.volc_rows || 0} 行 · Azure ${info.azure_rows || 0} 行`;
         } else {
-          $("excelNameHint").textContent = "excel/上游信息_汇总_年月日时分秒.xlsx";
+          $("excelNameHint").textContent = "当前用户 Excel 目录/上游信息_汇总_年月日时分秒.xlsx";
           $("allFileMeta").textContent = "尚未生成汇总 Excel。点「一键采集全部上游」将火山云与 Azure 写入同一工作簿。";
         }
       } catch (e) {

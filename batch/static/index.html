@@ -1921,7 +1921,7 @@ sample-azure-test
             老版本 NA 的分页导出<strong>不能依赖网关模型名筛选</strong>，本工具会先按时间/分组/令牌把网关日志全部翻页拉完，再在本地按模型名过滤——进度里较大的分母是网关条数，导出条数会变少。
             若提示「网关有 N 条但模型名未匹配」，清空「模型名称」即可导出这 N 条。
             默认时间是<strong>今天</strong>，量大请改「近 7 天 / 近 30 天」。NA 每页硬上限 100 条，本工具会一直翻页到拉完。<strong>180 次 / 180 秒</strong>是网关速度上限。导出期间请尽量不要同时刷 NA 控制台（同一 IP 共用配额）。
-            文件存放在 <code>excel/</code>（如 <code>usage_logs_年月日_时分秒.xlsx</code>）。导出完成后再点「下载 Excel」获取完整文件，不会自动下载。
+            文件存放在当前用户的 <code>Excel</code> 目录（如 <code>usage_logs_年月日_时分秒.xlsx</code>）。导出完成后再点「下载 Excel」获取完整文件，不会自动下载。
           </div>
           </details>
 
@@ -4073,7 +4073,7 @@ sample-azure-test
         const data = await resp.json();
         const exists = !!data.data?.exists;
         btn.disabled = !exists;
-        btn.title = exists ? `下载 ${data.data.path || ('excel/' + data.data.filename)}` : '尚未生成使用日志文件';
+        btn.title = exists ? `下载 ${data.data.path || data.data.filename}` : '尚未生成使用日志文件';
       } catch (_) {
         btn.disabled = true;
       }
@@ -4151,7 +4151,7 @@ sample-azure-test
         if (modelQuery && gatewayTotal > Number(doneEvent.total || 0)) {
           extra = `；网关该条件共 ${gatewayTotal} 条，已按模型名「${modelQuery}」筛到 ${doneEvent.total} 条`;
         }
-        appendLog(`导出成功：${doneEvent.total} 条（${adminHint}）→ excel/${filename}${extra}。请点「下载 Excel」获取完整文件`, 'ok', logExportBox);
+        appendLog(`导出成功：${doneEvent.total} 条（${adminHint}）→ ${doneEvent.path || ('当前用户 Excel 目录/' + filename)}${extra}。请点「下载 Excel」获取完整文件`, 'ok', logExportBox);
         $('logExportTag').textContent = `已导出 ${doneEvent.total} 条`;
         setLogExportDots('ok');
         await refreshLogsExportInfo();

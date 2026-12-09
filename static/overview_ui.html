@@ -130,7 +130,7 @@
         宽限期内默认暂缓，须勾选「仍要执行」。
       </p>
       <p class="na-hint" style="margin-top:0.5rem">
-        导出：<span class="na-file-chip" id="excelNameHint">excel/ai网关令牌及渠道列表_一表总览_年月日时分秒.xlsx</span>
+        导出：<span class="na-file-chip" id="excelNameHint">当前用户 Excel 目录/ai网关令牌及渠道列表_一表总览_年月日时分秒.xlsx</span>
       </p>
     </header>
 
@@ -1006,14 +1006,14 @@
           : "未选择 NA 环境，网关部分将为空；火山云与 Azure 仍会实时采集";
         $("cfgHint").textContent = `每次生成均实时拉取，不读取历史表。${selectedHint}。`;
         if (info.filename) {
-          $("excelNameHint").textContent = info.path || (`excel/${info.filename}`);
+          $("excelNameHint").textContent = info.path || info.filename;
           const s = info.summary || {};
           $("fileMeta").textContent =
             `最新总览：${info.path} · 火山 ${s.volc_rows || 0} 行 · Azure ${s.azure_rows || 0} 行 · 网关 ${ (s.gateway_sheets || []).length } 张表`;
           renderSheets(s.sheets);
         } else {
-          $("excelNameHint").textContent = "excel/ai网关令牌及渠道列表_一表总览_年月日时分秒.xlsx";
-          $("fileMeta").textContent = bits.length
+          $("excelNameHint").textContent = "当前用户 Excel 目录/ai网关令牌及渠道列表_一表总览_年月日时分秒.xlsx";
+          $("fileMeta").textContent = (info.env_sites && info.env_sites.length)
             ? "尚未生成总览。生成时将实时采集当前数据，并默认获取渠道密钥。"
             : "尚未生成总览。请配置 env 与上游凭证后实时采集。";
           renderSheets({});

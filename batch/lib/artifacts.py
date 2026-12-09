@@ -63,7 +63,7 @@ def resolve_excel_path(root_dir: Path, raw: str | Path | None) -> Path:
     try:
         dest.relative_to(excel_root(root_dir))
     except ValueError as exc:
-        raise ValueError("文件必须位于 excel/ 目录") from exc
+        raise ValueError("文件必须位于当前用户 Excel 目录") from exc
     if not dest.is_file():
         raise FileNotFoundError(f"未找到文件：{name}")
     return dest

@@ -79,9 +79,10 @@ def _store_excel_bytes(filename: str, data: bytes, *, user_id: int | None = None
 
 
 def _rel_to_root(path: Path) -> str:
-    if path.parent.name == "excel":
-        return f"excel/{path.name}"
-    return str(path.relative_to(NEW_DIR)).replace("\\", "/")
+    try:
+        return str(path.resolve().relative_to(NEW_DIR.resolve())).replace("\\", "/")
+    except ValueError:
+        return path.name
 
 
 def _send_excel_attachment(path: Path, extra_headers: dict[str, str] | None = None):
@@ -1935,6 +1936,7 @@ def _run_volc_collect(
             include_api_keys=bool(include_api_keys),
             real_token_by_ep=real_token_by_ep or None,
             real_token_file=real_token_file,
+            real_token_excel_dir=(project_dir or _workspace_dir()) / "excel",
         )
     except Exception as exc:  # noqa: BLE001
         return None, _user_facing_error(exc)
@@ -4659,7 +4661,7 @@ def _agent_build_overview(project_dir: Path) -> dict[str, Any]:
         return {
             "ok": False,
             "skipped": True,
-            "message": "excel/ 中没有③网关汇总或⑤上游文件，跳过⑥总览。请先跑③汇总或⑤采集。",
+            "message": "当前用户 Excel 目录中没有③网关汇总或⑤上游文件，跳过⑥总览。请先跑③汇总或⑤采集。",
         }
     dest = BATCH["build_overview_path"](project_dir)
     BATCH["save_overview_workbook"](
@@ -5718,7 +5720,7 @@ def data_summary_collect():
         try:
             output_path.relative_to(_ensure_excel_dir().resolve())
         except ValueError:
-            return jsonify({"success": False, "message": "output_path 须位于 excel/ 目录"}), 400
+            return jsonify({"success": False, "message": "output_path 须位于当前用户 Excel 目录"}), 400
 
     excel_path = BATCH["default_excel_path"](_workspace_dir())
 
@@ -5782,7 +5784,7 @@ def data_summary_finalize():
     try:
         path.relative_to(_ensure_excel_dir().resolve())
     except ValueError:
-        return jsonify({"success": False, "message": "文件须位于 excel/ 目录"}), 400
+        return jsonify({"success": False, "message": "文件须位于当前用户 Excel 目录"}), 400
     try:
         published = BATCH["publish_staging_excel"](path)
     except FileNotFoundError as exc:
@@ -6668,7 +6670,7 @@ def channel_balance_export():
         return jsonify(
             {
                 "success": True,
-                "message": f"已写入 excel/{path.name}，请点「下载 Excel」",
+                "message": f"已写入 {_rel_to_root(path)}，请点「下载 Excel」",
                 "data": {
                     "file": _rel_to_root(path),
                     "filename": path.name,

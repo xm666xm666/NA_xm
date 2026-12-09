@@ -75,9 +75,9 @@
       <p class="na-subtitle">
         <span class="na-badge"><span class="na-badge-dot"></span>Step 3</span>
         多站点采集渠道/令牌写入 Excel；并支持跨站<strong>渠道余额查询</strong>（已用/剩余），导出时按 test / uat / prod 分表。
-        文件一律存放在 <code>excel/</code>。采集过程中不会自动下载；全部站点完成后请点「下载 Excel」获取完整文件。
+        文件一律存放在当前用户的 <code>Excel</code> 目录。采集过程中不会自动下载；全部站点完成后请点「下载 Excel」获取完整文件。
       </p>
-      <p class="na-hint" style="margin-top:0.5rem">输出文件：<span class="na-file-chip" id="excelNameHint">excel/ai网关令牌及渠道列表_年月日时分秒.xlsx</span></p>
+      <p class="na-hint" style="margin-top:0.5rem">输出文件：<span class="na-file-chip" id="excelNameHint">当前用户 Excel 目录/ai网关令牌及渠道列表_年月日时分秒.xlsx</span></p>
     </header>
 
     <div class="summary-grid" style="display:grid;gap:1.25rem">
@@ -133,7 +133,7 @@
           使用上方<strong>同一套网站列表</strong>，可同时查询 test / uat / prod 等多个站点的已用与剩余额度。
           查询前会先检查登录会话；工作台已认证或无需验证码的站点直接查询，未预置 TOTP 时再弹窗填写约 30 秒有效的 6 位码。
           「配置时间段」按渠道创建/配置时间筛选；快捷项为<strong>含今天在内</strong>的近 N 个自然日，也可自定义起止。不选或点「全部」表示不限时间。
-          「多站点查询余额并下载」完成后自动写入并下载 <code>excel/渠道余额_时间戳.xlsx</code>。工作表名为 <code>test-渠道余额</code>、<code>uat-渠道余额</code>、<code>prod-渠道余额</code> 等。
+          「多站点查询余额并下载」完成后自动写入并下载 <code>当前用户 Excel 目录/渠道余额_时间戳.xlsx</code>。工作表名为 <code>test-渠道余额</code>、<code>uat-渠道余额</code>、<code>prod-渠道余额</code> 等。
           <strong>近一月活跃</strong>按渠道已配置模型逐项填写（与网关渠道列表同一接口）；多个模型多行；抓取失败或没有模型写 <code>N/A</code>。
         </p>
 
@@ -576,7 +576,7 @@
         file.textContent = info.exists ? "文件已就绪" : "尚未生成";
         file.className = info.exists ? "ok" : "warn";
         $("fileMeta").appendChild(file);
-        if (info.filename) $("excelNameHint").textContent = `excel/${info.filename}`;
+        if (info.filename) $("excelNameHint").textContent = info.path || info.filename;
         renderStats(info.summary, info.envs || ["test", "uat", "prod"]);
         $("btnDownload").disabled = summaryExcelBusy || !info.exists;
         const balInfo = info.balance || {};
@@ -1426,7 +1426,7 @@
           ? `/api/channel-balance/download?file=${encodeURIComponent(file)}`
           : "/api/channel-balance/download";
         const name = await NAUi.downloadUrl(url, filename, operation ? { operation } : { trigger: $("btnBalDownload") });
-        balAddLog(`已生成 excel/${filename}，已开始浏览器下载：${name}`, "ok");
+        balAddLog(`已生成 ${file || filename}，已开始浏览器下载：${name}`, "ok");
         NAUi.showBanner("userBanner", `已导出 ${rows.length} 条并开始下载 ${filename}`, "ok");
         NAUi.notifyArtifactsChanged(["balance"]);
       } catch (e) {

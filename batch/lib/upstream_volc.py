@@ -674,6 +674,7 @@ def collect_volc_upstream(
     include_api_keys: bool = True,
     real_token_by_ep: dict[str, str] | None = None,
     real_token_file: str = "",
+    real_token_excel_dir: Path | None = None,
 ) -> UpstreamCollectStats:
     stats = UpstreamCollectStats()
     client = VolcOpenAPIClient(access_key_id, secret_access_key, region=region)
@@ -814,8 +815,8 @@ def collect_volc_upstream(
 
     stats.rows = sort_rows_by_deploy_time_desc(stats.rows)
     if include_api_keys and not real_token_by_ep:
-        excel_dir = Path(__file__).resolve().parents[2] / "excel"
-        ref = find_real_token_reference(excel_dir)
+        token_excel_dir = real_token_excel_dir or (Path(__file__).resolve().parents[2] / "excel")
+        ref = find_real_token_reference(token_excel_dir)
         if ref is not None:
             real_token_by_ep = load_real_tokens_by_deploy_id(ref)
             real_token_file = real_token_file or ref.name

@@ -99,7 +99,7 @@
         Azure 列：日期、项目名、项目负责人、模型名、配置名称、地区、订阅、费用（¥）。
       </p>
       <p class="na-hint" style="margin-top:0.5rem">
-        导出：<span class="na-file-chip" id="excelNameHint">excel/上游账单_汇总_9月_年月日时分秒.xlsx</span>
+        导出：<span class="na-file-chip" id="excelNameHint">当前用户 Excel 目录/上游账单_汇总_9月_年月日时分秒.xlsx</span>
       </p>
     </header>
 
@@ -469,9 +469,9 @@
       const from = fromEl && fromEl.value;
       const to = (toEl && toEl.value) || from;
       if (from && to && from !== to) {
-        return `excel/${stem}_${monthLabelFromPeriod(from)}_…、${stem}_${monthLabelFromPeriod(to)}_…（每月一份）`;
+        return `当前用户 Excel 目录/${stem}_${monthLabelFromPeriod(from)}_…、${stem}_${monthLabelFromPeriod(to)}_…（每月一份）`;
       }
-      return `excel/${stem}_${monthLabelFromPeriod(from || to)}_年月日时分秒.xlsx`;
+      return `当前用户 Excel 目录/${stem}_${monthLabelFromPeriod(from || to)}_年月日时分秒.xlsx`;
     }
 
     function allPayload() {
