@@ -721,21 +721,58 @@
       };
       const tableColumns = {
         channels: [
-          ["ID", (r) => r.id], ["名称", (r) => r.name || ""], ["分组", (r) => r.group || ""],
-          ["类型", (r) => channelTypeLabel(r.type)], ["状态", (r) => statePill(r.status)],
-          ["响应时间", (r) => responseTimeText(r.response_time)],
-          ["近一月活跃统计", (r) => activityText(r)],
-          ["已用/剩余", (r) => `${formatQuota(r.used_quota)} / ${formatQuota(r.balance)}`],
-          ["优先级", (r) => r.priority ?? ""], ["权重", (r) => r.weight ?? ""], ["批量配置", () => ""], ["操作", () => ""],
+         ["ID", (r) => r.id, { field: "id", always: true }],
+         ["名称", (r) => r.name || "", { field: "name", always: true }],
+         ["分组", (r) => r.group || "", { field: "group", always: true }],
+         ["类型", (r) => channelTypeLabel(r.type), { field: "type", always: true }],
+         ["状态", (r) => statePill(r.status), { field: "status", always: true }],
+         ["主备状态", (r) => activeEndpointPill(r.active_endpoint), { field: "active_endpoint" }],
+         ["响应时间", (r) => responseTimeText(r.response_time), { field: "response_time" }],
+         ["近一月活跃统计", (r) => activityText(r), { field: "activity_stats" }],
+         ["已用/剩余", (r) => `${formatQuota(r.used_quota)} / ${formatQuota(r.balance)}`, { fields: ["used_quota", "balance"] }],
+         ["优先级", (r) => r.priority ?? "", { field: "priority" }],
+         ["权重", (r) => r.weight ?? "", { field: "weight" }],
+         ["批量配置", () => "", { always: true }],
+         ["操作", () => "", { always: true }],
         ],
         tokens: [
-          ["ID", (r) => r.id], ["名称", (r) => r.name || ""], ["状态", (r) => tokenStatePill(r.status)],
-          ["剩余额度/总额度", (r) => quotaText(r)], ["分组", (r) => r.group === "auto" ? "智能熔断" : (r.group || "")],
-          ["密钥", (r) => tokenKeyText(r.key || r.token || "")], ["可用模型", (r) => r.token_model_limit_enabled && r.token_model_limit ? r.token_model_limit : "无限制"],
-          ["模型限流", (r) => rateLimitText(r)], ["IP限制", (r) => r.allow_ips ? r.allow_ips.replace(/\s*[\r\n]+\s*/g, ", ") : "无限制"],
-          ["创建时间", (r) => timestamp(r.created_time)], ["过期时间", (r) => Number(r.expired_time) === -1 ? "永不过期" : timestamp(r.expired_time)], ["批量配置", () => ""], ["操作", () => ""],
+         ["名称", (r) => r.name || "", { field: "name", always: true }],
+         ["所属用户", (r) => ownerText(r), { field: "owner_username" }],
+         ["状态", (r) => tokenStatePill(r.status), { field: "status", always: true }],
+         ["金额余额", (r) => moneyQuotaText(r), { fields: ["used_quota", "remain_quota", "unlimited_quota"] }],
+         ["Token 限额", (r) => inputTokenLimitText(r), { field: "input_token_quota" }],
+         ["Token 余额", (r) => tokenBalanceText(r), { field: "input_token_quota" }],
+         ["分组", (r) => r.group === "auto" ? "智能熔断" : (r.group || ""), { field: "group" }],
+         ["密钥", (r) => tokenKeyText(r.key || r.token || ""), { fields: ["key", "token"] }],
+         ["可用模型", (r) => r.token_model_limit_enabled && r.token_model_limit ? r.token_model_limit : "无限制", { fields: ["token_model_limit_enabled", "token_model_limit"] }],
+         ["模型限流", (r) => rateLimitText(r), { field: "token_model_rate_limits" }],
+         ["IP限制", (r) => r.allow_ips ? r.allow_ips.replace(/\s*[\r\n]+\s*/g, ", ") : "无限制", { field: "allow_ips" }],
+         ["创建时间", (r) => timestamp(r.created_time), { field: "created_time" }],
+         ["过期时间", (r) => Number(r.expired_time) === -1 ? "永不过期" : timestamp(r.expired_time), { field: "expired_time" }],
+         ["批量配置", () => "", { always: true }],
+         ["操作", () => "", { always: true }],
         ],
       };
+     function hasColumnValue(record, meta) {
+       if (!record || !meta) return false;
+       const fields = meta.fields || (meta.field ? [meta.field] : []);
+       return fields.some((field) => {
+         const value = record[field];
+         return value !== undefined && value !== null && value !== "";
+       });
+     }
+     function hasMeaningfulActivity(record) {
+       const summary = activitySummary(record);
+       return summary.activeMinutes > 0 || summary.totalRequests > 0 || summary.totalTokens > 0;
+     }
+     function visibleColumns(kind, rows) {
+       return tableColumns[kind].filter((entry) => {
+         const meta = entry[2] || {};
+         if (meta.always) return true;
+         if (entry[0] === "近一月活跃统计") return (rows || []).some(hasMeaningfulActivity);
+         return (rows || []).some((record) => hasColumnValue(record, meta));
+       });
+     }
       function channelTypeLabel(value) { return CHANNEL_TYPES[value] || (value ? String(value) : ""); }
       function activityText(record) {
         return activitySummary(record).text;
@@ -867,6 +904,13 @@
         if (!Number.isFinite(n) || n <= 0) return "未测试";
         return `${(n / 1000).toFixed(2)} 秒`;
       }
+      function activeEndpointPill(value) {
+        if (value === "backup") return { label: "备", className: "off" };
+        return { label: "主", className: "on" };
+      }
+      function ownerText(record) {
+        return `${record.owner_username || ""} (ID: ${record.user_id})`;
+      }
       function formatQuota(value) {
         const n = Number(value || 0);
         if (!Number.isFinite(n)) return "$0.00";
@@ -891,6 +935,28 @@
         const rules = record.token_model_rate_limits;
         if (Array.isArray(rules) && rules.length > 0) return `已配置 ${rules.length} 条`;
         return "未配置";
+      }
+      function moneyQuotaText(record) {
+        if (record.unlimited_quota) return "无限额度";
+        const used = Number(record.used_quota || 0);
+        const remain = Number(record.remain_quota || 0);
+        const total = used + remain;
+        return `${formatQuota(remain)} / ${formatQuota(total)}`;
+      }
+      function inputTokenLimitText(record) {
+        const quota = record.input_token_quota;
+        if (!quota?.configured) return "未设置";
+        const period = record.input_token_period === "week" ? "自然周" : "自然月";
+        return `${record.input_token_limit_k}k / ${period}${record.input_token_limit_enabled ? "" : " · 已关闭"}`;
+      }
+      function tokenBalanceText(record) {
+        const quota = record.input_token_quota;
+        if (!quota?.enabled) return "无限制";
+        if (!quota.configured) return "-";
+        const limit = Number(quota.limit_tokens || 0);
+        const remaining = Number(quota.remaining_tokens ?? Math.max(0, limit - Number(quota.used_tokens || 0)));
+        if (limit > 0) return `${formatTokenQuota(remaining)} / ${formatTokenQuota(limit)} Tokens`;
+        return "无限制";
       }
       function quotaText(record) {
         if (record.input_token_limit_enabled) {
@@ -1399,7 +1465,7 @@
       function renderTable() {
         if (state.kind === "users") return;
         renderPagination();
-        const columns = tableColumns[state.kind];
+        const columns = visibleColumns(state.kind, state.rows);
         const head = $("tableHead"), body = $("tableBody");
         head.replaceChildren(); body.replaceChildren();
         const rows = getPaginatedRows();
@@ -1514,9 +1580,9 @@
                   td.append(makeCopyCell(display, text, "", name === "密钥" ? display : text));
                 } else {
                   td.textContent = text;
-                  if (index === 1) td.classList.add("name");
+                  if (name === "名称") td.classList.add("name");
                   if (name === "近一月活跃统计") td.classList.add("activity");
-                  if (name === "已用/剩余" || name === "剩余额度/总额度") td.classList.add("quota");
+                  if (name === "已用/剩余" || name === "金额余额" || name === "Token 余额") td.classList.add("quota");
                 }
               }
             }
