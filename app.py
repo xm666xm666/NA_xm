@@ -332,6 +332,8 @@ def _load_batch_modules():
             "platform_get_channel": platform_info.get_channel,
             "platform_update_channel": platform_info.update_channel,
             "platform_test_channel": platform_info.test_channel,
+            "platform_set_channel_backup_url": platform_info.set_channel_backup_url,
+            "platform_switch_channel_endpoint": platform_info.switch_channel_endpoint,
             "platform_update_channel_status": platform_info.update_channel_status,
             "platform_list_tokens": platform_info.list_tokens,
             "platform_get_token": platform_info.get_token,
@@ -1250,6 +1252,65 @@ def api_platform_channel_batch_test(env: str):
         message = f"批量测试完成：成功 {succeeded} 项"
         if failed:
             message += f"，失败 {failed} 项"
+        return jsonify({"success": True, "env": env_key, "data": data, "message": message})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "message": _user_facing_error(exc)}), 400
+
+
+@app.post("/api/platform/<env>/channels/batch-backup-url")
+def api_platform_channel_batch_backup_url(env: str):
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "message": "请提交有效的批量备用地址参数"}), 400
+    raw_ids = body.get("ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        return jsonify({"success": False, "message": "请至少选择一个渠道"}), 400
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in raw_ids):
+        return jsonify({"success": False, "message": "所选渠道包含无效 ID"}), 400
+    backup_url = str(body.get("backup_url") or "").strip()
+    if not backup_url:
+        return jsonify({"success": False, "message": "请输入备用 API 地址"}), 400
+    ids = list(dict.fromkeys(raw_ids))
+    try:
+        env_key, _site, client = _platform_site_client(env)
+        data = BATCH["platform_set_channel_backup_url"](client, ids, backup_url)
+        IDENTITY.store.audit(
+            "platform.channel.batch_backup_url",
+            resource=f"{env_key}:channel:batch",
+            detail={"env": env_key, "ids": ids, "backup_url": backup_url},
+        )
+        changed = int(data.get("changed") or 0)
+        message = f"批量填写备用地址完成：变更 {changed} 项"
+        return jsonify({"success": True, "env": env_key, "data": data, "message": message})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "message": _user_facing_error(exc)}), 400
+
+
+@app.post("/api/platform/<env>/channels/batch-active-endpoint")
+def api_platform_channel_batch_active_endpoint(env: str):
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "message": "请提交有效的批量切换主备参数"}), 400
+    raw_ids = body.get("ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        return jsonify({"success": False, "message": "请至少选择一个渠道"}), 400
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in raw_ids):
+        return jsonify({"success": False, "message": "所选渠道包含无效 ID"}), 400
+    target = str(body.get("target") or "").strip().lower()
+    if target not in {"primary", "backup"}:
+        return jsonify({"success": False, "message": "切换目标仅支持 primary（主地址）或 backup（备用地址）"}), 400
+    ids = list(dict.fromkeys(raw_ids))
+    try:
+        env_key, _site, client = _platform_site_client(env)
+        data = BATCH["platform_switch_channel_endpoint"](client, ids, target)
+        IDENTITY.store.audit(
+            "platform.channel.batch_endpoint_switched",
+            resource=f"{env_key}:channel:batch",
+            detail={"env": env_key, "ids": ids, "target": target},
+        )
+        changed = int(data.get("changed") or 0)
+        already_active = int(data.get("already_active") or 0)
+        message = f"批量切换主备完成：变更 {changed} 项，已处于目标 {already_active} 项"
         return jsonify({"success": True, "env": env_key, "data": data, "message": message})
     except Exception as exc:  # noqa: BLE001
         return jsonify({"success": False, "message": _user_facing_error(exc)}), 400

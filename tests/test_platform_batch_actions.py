@@ -231,3 +231,100 @@ def test_channel_batch_test_rejects_invalid_parameters_before_connecting(monkeyp
     assert status == 400
     assert payload["success"] is False
     connect.assert_not_called()
+
+
+def test_channel_batch_backup_url_calls_adapter(platform_client, monkeypatch):
+    client, audit = platform_client
+    set_backup = MagicMock(return_value={"changed": 3, "already_active": 0, "active_backup_changed": 0})
+    monkeypatch.setitem(server.BATCH, "platform_set_channel_backup_url", set_backup)
+
+    with server.app.test_request_context(
+        "/api/platform/test/channels/batch-backup-url",
+        method="POST",
+        json={"ids": [4, 5, 4], "backup_url": "https://backup.example.com/v1"},
+    ):
+        result = server.api_platform_channel_batch_backup_url("test")
+
+    response = result
+    status = response.status_code
+    payload = response.get_json()
+    assert status == 200
+    assert payload["success"] is True
+    assert payload["message"] == "批量填写备用地址完成：变更 3 项"
+    set_backup.assert_called_once_with(client, [4, 5], "https://backup.example.com/v1")
+    assert audit.call_args.args[0] == "platform.channel.batch_backup_url"
+
+
+def test_channel_batch_endpoint_switch_calls_adapter(platform_client, monkeypatch):
+    client, audit = platform_client
+    switch = MagicMock(return_value={"changed": 2, "already_active": 1, "active_backup_changed": 0})
+    monkeypatch.setitem(server.BATCH, "platform_switch_channel_endpoint", switch)
+
+    with server.app.test_request_context(
+        "/api/platform/test/channels/batch-active-endpoint",
+        method="POST",
+        json={"ids": [8, 9], "target": "backup"},
+    ):
+        result = server.api_platform_channel_batch_active_endpoint("test")
+
+    response = result
+    status = response.status_code
+    payload = response.get_json()
+    assert status == 200
+    assert payload["success"] is True
+    assert payload["message"] == "批量切换主备完成：变更 2 项，已处于目标 1 项"
+    switch.assert_called_once_with(client, [8, 9], "backup")
+    assert audit.call_args.args[0] == "platform.channel.batch_endpoint_switched"
+
+
+def test_channel_batch_endpoint_switch_rejects_old_upstream(platform_client, monkeypatch):
+    _client, audit = platform_client
+    switch = MagicMock(side_effect=RuntimeError("当前上游版本不支持渠道主备功能"))
+    monkeypatch.setitem(server.BATCH, "platform_switch_channel_endpoint", switch)
+
+    with server.app.test_request_context(
+        "/api/platform/test/channels/batch-active-endpoint",
+        method="POST",
+        json={"ids": [8], "target": "backup"},
+    ):
+        result = server.api_platform_channel_batch_active_endpoint("test")
+
+    if isinstance(result, tuple):
+        response, status = result
+    else:
+        response, status = result, result.status_code
+    payload = response.get_json()
+    assert status == 400
+    assert payload["success"] is False
+    assert payload["message"] == "当前上游版本不支持渠道主备功能"
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("batch-backup-url", {"ids": [1], "backup_url": " "}),
+        ("batch-backup-url", {"ids": [1, True], "backup_url": "https://backup.example.com"}),
+        ("batch-active-endpoint", {"ids": [1], "target": "sideways"}),
+        ("batch-active-endpoint", {"ids": [1, "2"], "target": "backup"}),
+    ],
+)
+def test_channel_endpoint_batch_rejects_invalid_parameters(monkeypatch, path, body):
+    connect = MagicMock()
+    monkeypatch.setattr(server, "_platform_site_client", connect)
+
+    with server.app.test_request_context(f"/api/platform/test/channels/{path}", method="POST", json=body):
+        if path == "batch-backup-url":
+            result = server.api_platform_channel_batch_backup_url("test")
+        else:
+            result = server.api_platform_channel_batch_active_endpoint("test")
+
+    if isinstance(result, tuple):
+        response, status = result
+    else:
+        response, status = result, result.status_code
+    payload = response.get_json()
+    assert status == 400
+    assert payload["success"] is False
+    connect.assert_not_called()
+
+

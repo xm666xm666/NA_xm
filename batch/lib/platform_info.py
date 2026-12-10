@@ -263,6 +263,67 @@ def delete_channel(client: NewAPIClient, channel_id: int) -> dict[str, Any]:
     return {"deleted": deleted}
 
 
+def _post_channel_endpoint(
+    client: NewAPIClient,
+    path: str,
+    payload: dict[str, Any],
+    fallback_message: str,
+) -> dict[str, Any]:
+    """调用上游渠道主备批量接口，并兼容旧版不存在该接口的情况。"""
+    response = client.session.post(
+        f"{client.base_url}/api/channel/batch/{path}",
+        json=payload,
+        headers=client._headers(),
+        timeout=max(float(client.timeout or 30), 60.0),
+    )
+    if response.status_code in {404, 405}:
+        raise RuntimeError("当前上游版本不支持渠道主备功能")
+    try:
+        data = response.json()
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if response.status_code >= 400:
+        raise RuntimeError(str(data.get("message") or f"上游返回 HTTP {response.status_code}"))
+    if not data.get("success"):
+        raise RuntimeError(str(data.get("message") or fallback_message))
+    result = data.get("data") or {}
+    return result if isinstance(result, dict) else {}
+
+
+def set_channel_backup_url(client: NewAPIClient, ids: list[int], backup_base_url: str) -> dict[str, Any]:
+    """批量为渠道填写同一个备用 API 地址，等价于上游 1.0.5 主备功能。"""
+    cleaned_ids = list(dict.fromkeys(int(item_id) for item_id in ids if int(item_id) > 0))
+    if not cleaned_ids:
+        raise RuntimeError("请至少选择一个渠道")
+    url = str(backup_base_url or "").strip()
+    if not url:
+        raise RuntimeError("请输入备用 API 地址")
+    return _post_channel_endpoint(
+        client,
+        "backup-url",
+        {"ids": cleaned_ids, "backup_base_url": url},
+        "批量填写备用地址失败",
+    )
+
+
+def switch_channel_endpoint(client: NewAPIClient, ids: list[int], target: str) -> dict[str, Any]:
+    """批量切换渠道主备地址，target 仅支持 primary 或 backup。"""
+    cleaned_ids = list(dict.fromkeys(int(item_id) for item_id in ids if int(item_id) > 0))
+    if not cleaned_ids:
+        raise RuntimeError("请至少选择一个渠道")
+    target = str(target or "").strip().lower()
+    if target not in {"primary", "backup"}:
+        raise RuntimeError("切换目标仅支持 primary（主地址）或 backup（备用地址）")
+    return _post_channel_endpoint(
+        client,
+        "active-endpoint",
+        {"ids": cleaned_ids, "target": target},
+        "批量切换主备失败",
+    )
+
+
 def get_model(client: NewAPIClient, model_id: int) -> dict[str, Any]:
     response = client.session.get(
         f"{client.base_url}/api/models/{int(model_id)}",

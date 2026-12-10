@@ -600,6 +600,8 @@
         <button type="button" class="na-btn na-btn-secondary" id="batchUnlimitedBtn" title="取消已勾选令牌的金额及 Token 额度限制" disabled>批量无限额度</button>
         <button type="button" class="na-btn na-btn-secondary platform-batch-delete" id="batchDeleteBtn" disabled>批量删除</button>
         <button type="button" class="na-btn na-btn-secondary platform-batch-test" id="batchTestBtn" disabled>批量测试</button>
+        <button type="button" class="na-btn na-btn-secondary platform-batch-test" id="batchBackupUrlBtn" disabled>批量填写备用地址</button>
+        <button type="button" class="na-btn na-btn-secondary platform-batch-test" id="batchSwitchEndpointBtn" disabled>批量切换主备</button>
       </div>
       <div class="platform-meta platform-resource" id="tableMeta">选择已配置环境后读取列表。</div>
       <div class="platform-table-wrap platform-resource" id="resourceTable"><table class="platform-table"><thead id="tableHead"></thead><tbody id="tableBody"><tr><td><div class="platform-empty">正在读取环境配置…</div></td></tr></tbody></table></div>
@@ -973,7 +975,7 @@
       function updateBatchActions() {
         const count = state.selectedIds.size;
         const disabled = state.loading || state.batchBusy || count === 0;
-        ["batchEnableBtn", "batchDisableBtn", "batchUnlimitedBtn", "batchDeleteBtn", "batchTestBtn"].forEach((id) => { $(id).disabled = disabled; });
+        ["batchEnableBtn", "batchDisableBtn", "batchUnlimitedBtn", "batchDeleteBtn", "batchTestBtn", "batchBackupUrlBtn", "batchSwitchEndpointBtn"].forEach((id) => { $(id).disabled = disabled; });
         $("refreshBtn").disabled = state.loading || state.batchBusy;
         const counter = $("selectionCount");
         counter.textContent = state.batchBusy ? "正在执行批量操作…" : (state.loading ? "正在读取列表…" : (count ? `已选择 ${count} 项` : "未选择记录"));
@@ -1059,6 +1061,8 @@
       function syncResourceView() {
         const usersActive = state.kind === "users";
         $("batchTestBtn").hidden = state.kind !== "channels";
+        $("batchBackupUrlBtn").hidden = state.kind !== "channels";
+        $("batchSwitchEndpointBtn").hidden = state.kind !== "channels";
         $("batchUnlimitedBtn").hidden = state.kind !== "tokens";
         ["resourceFilters", "batchActions", "tableMeta", "resourceTable", "paginationBar"].forEach((id) => {
           $(id).hidden = usersActive;
@@ -1820,6 +1824,66 @@
         setMeta(result.message, result.metaKind);
         NAUi.toast(result.message, result.toastKind);
       }
+      async function runBatchBackupUrl() {
+        const ids = [...state.selectedIds];
+        if (!ids.length || state.kind !== "channels" || state.loading || state.batchBusy) return;
+        const backupUrl = (window.prompt("请输入要批量填写的备用 API 地址（https://…）") || "").trim();
+        if (!backupUrl) return;
+        const env = state.env;
+        state.batchBusy = true;
+        renderTable();
+        setMeta(`正在为 ${ids.length} 个渠道填写备用地址…`);
+        let result;
+        try {
+          const payload = await request(`/api/platform/${encodeURIComponent(env)}/channels/batch-backup-url`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids, backup_url: backupUrl }),
+          });
+          result = { message: payload.message || "批量填写备用地址完成", metaKind: "", toastKind: "ok" };
+          if (state.env === env && state.kind === "channels") await loadRows({ force: true });
+        } catch (error) {
+          result = { message: error.message, metaKind: "error", toastKind: "err" };
+        } finally {
+          state.batchBusy = false;
+          renderTable();
+        }
+        setMeta(result.message, result.metaKind);
+        NAUi.toast(result.message, result.toastKind);
+      }
+      async function runBatchEndpointSwitch() {
+        const ids = [...state.selectedIds];
+        if (!ids.length || state.kind !== "channels" || state.loading || state.batchBusy) return;
+        const rawTarget = (window.prompt("请输入切换目标：primary=主地址，backup=备用地址", "backup") || "").trim().toLowerCase();
+        if (!rawTarget) return;
+        const target = rawTarget === "主" || rawTarget === "primary" ? "primary" : (rawTarget === "备" || rawTarget === "backup" ? "backup" : "");
+        if (!target) {
+          NAUi.toast("切换目标仅支持 primary（主地址）或 backup（备用地址）", "warn");
+          return;
+        }
+        if (!confirm(`确定将已选中的 ${ids.length} 个渠道切换为${target === "primary" ? "主地址" : "备用地址"}吗？`)) return;
+        const env = state.env;
+        state.batchBusy = true;
+        renderTable();
+        setMeta(`正在批量切换 ${ids.length} 个渠道的主备地址…`);
+        let result;
+        try {
+          const payload = await request(`/api/platform/${encodeURIComponent(env)}/channels/batch-active-endpoint`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids, target }),
+          });
+          result = { message: payload.message || "批量切换主备完成", metaKind: "", toastKind: "ok" };
+          if (state.env === env && state.kind === "channels") await loadRows({ force: true });
+        } catch (error) {
+          result = { message: error.message, metaKind: "error", toastKind: "err" };
+        } finally {
+          state.batchBusy = false;
+          renderTable();
+        }
+        setMeta(result.message, result.metaKind);
+        NAUi.toast(result.message, result.toastKind);
+      }
       async function init() {
         try {
           const payload = await request("/api/platform/sites"); state.sites = Array.isArray(payload.data) ? payload.data : [];
@@ -1904,6 +1968,8 @@
       $("batchUnlimitedBtn").addEventListener("click", () => runBatchAction("unlimited"));
       $("batchDeleteBtn").addEventListener("click", () => runBatchAction("delete"));
       $("batchTestBtn").addEventListener("click", runBatchTest);
+      $("batchBackupUrlBtn").addEventListener("click", runBatchBackupUrl);
+      $("batchSwitchEndpointBtn").addEventListener("click", runBatchEndpointSwitch);
       $("siteConfigBtn").addEventListener("click", openSiteConfig);
       $("cancelSiteConfig").addEventListener("click", closeSiteConfig);
       $("saveSiteConfig").addEventListener("click", saveSiteConfig);
