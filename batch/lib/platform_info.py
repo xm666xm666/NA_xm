@@ -242,6 +242,15 @@ def get_channel(client: NewAPIClient, channel_id: int) -> dict[str, Any]:
 def update_channel(client: NewAPIClient, channel_id: int, record: dict[str, Any]) -> dict[str, Any]:
     body = dict(record)
     body["id"] = int(channel_id)
+    endpoint_fields = ("backup_base_url", "active_endpoint")
+    if any(field in body for field in endpoint_fields):
+        try:
+            current = get_channel(client, channel_id)
+        except Exception:
+            current = {}
+        if "backup_base_url" not in current and "active_endpoint" not in current:
+            for field in endpoint_fields:
+                body.pop(field, None)
     return client.update_channel(body)
 
 

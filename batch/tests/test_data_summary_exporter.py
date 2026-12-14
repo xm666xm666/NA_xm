@@ -477,6 +477,35 @@ def test_custom_env_sheets_are_saved_and_loaded(tmp_path: Path):
     assert token_rows["k8s-test"][0]["名称"] == "token-a"
 
 
+def test_channel_endpoint_columns_are_optional_and_preserved(tmp_path: Path):
+    excel_path = tmp_path / "channel-endpoint.xlsx"
+    base_row = {"名称": "channel-a", "base_url": "https://primary.example.com"}
+    endpoint_row = {
+        **base_row,
+        "备用 API 地址": "https://backup.example.com",
+        "主备状态": "备",
+    }
+    save_workbook_data(
+        excel_path,
+        channel_env_rows={"test": [endpoint_row], "uat": [base_row]},
+        token_env_rows={},
+    )
+
+    wb = load_workbook(excel_path)
+    test_headers = [cell.value for cell in wb["test-渠道管理"][1]]
+    uat_headers = [cell.value for cell in wb["uat-渠道管理"][1]]
+    wb.close()
+
+    assert "备用 API 地址" in test_headers
+    assert "主备状态" in test_headers
+    assert "备用 API 地址" not in uat_headers
+    assert "主备状态" not in uat_headers
+
+    loaded_channels, _ = load_workbook_data(excel_path)
+    assert loaded_channels["test"][0]["备用 API 地址"] == "https://backup.example.com"
+    assert loaded_channels["test"][0]["主备状态"] == "备"
+
+
 def test_duplicate_sheets_are_always_last(tmp_path: Path):
     excel_path = tmp_path / "sheet-order.xlsx"
     wb = Workbook()

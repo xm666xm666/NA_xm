@@ -1,3 +1,42 @@
 body.na-legacy-token-quota .semi-form-field[data-na-legacy-unlimited] .semi-switch {
   transform: scaleX(-1);
 }
+
+.na-channel-endpoint-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  border-radius: 8px;
+  background: rgba(34, 211, 238, 0.06);
+}
+
+.na-channel-endpoint-field label {
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.na-channel-endpoint-field input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  outline: none;
+}
+
+.na-channel-endpoint-field input:focus {
+  border-color: rgba(34, 211, 238, 0.8);
+}
+
+.na-channel-endpoint-hint {
+  color: rgba(127, 127, 127, 0.95);
+  font-size: 12px;
+  line-height: 1.4;
+}

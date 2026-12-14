@@ -15,6 +15,7 @@ from openpyxl.utils import get_column_letter
 
 from .data_summary import (
     CHANNEL_HEADERS,
+    CHANNEL_ENDPOINT_HEADERS,
     DUP_CHANNEL_HEADERS,
     DUP_TOKEN_HEADERS,
     ENVS,
@@ -326,6 +327,22 @@ def _read_sheet_rows(ws, headers: list[str]) -> list[dict[str, Any]]:
     return rows
 
 
+def _sheet_headers(ws) -> list[str]:
+    return [
+        str(cell.value or "").strip()
+        for cell in next(ws.iter_rows(min_row=1, max_row=1))
+        if cell.value not in (None, "")
+    ]
+
+
+def _channel_endpoint_headers(rows: list[dict[str, Any]]) -> list[str]:
+    present: list[str] = []
+    for header in CHANNEL_ENDPOINT_HEADERS:
+        if any(str(row.get(header) or "").strip() for row in rows):
+            present.append(header)
+    return present
+
+
 def _row_cell_values(headers: list[str], row: dict[str, Any]) -> list[str]:
     if headers == TOKEN_HEADERS:
         normalized = normalize_token_row(row)
@@ -365,7 +382,8 @@ def load_workbook_data(path: Path) -> tuple[dict[str, list[dict[str, Any]]], dic
     for env in summary_envs_from_sheet_names(wb.sheetnames):
         ch_title = channel_sheet_title(env)
         if ch_title in wb.sheetnames:
-            channel_env_rows[env] = _read_sheet_rows(wb[ch_title], CHANNEL_HEADERS)
+            channel_headers = _sheet_headers(wb[ch_title]) or list(CHANNEL_HEADERS)
+            channel_env_rows[env] = _read_sheet_rows(wb[ch_title], channel_headers)
         tok_title = token_sheet_title(env)
         if tok_title in wb.sheetnames:
             token_env_rows[env] = _read_sheet_rows(wb[tok_title], TOKEN_HEADERS)
@@ -400,9 +418,10 @@ def save_workbook_data(
     for env in ordered_summary_envs(channel_env_rows, token_env_rows):
         channel_rows = channel_env_rows.get(env, [])
         token_rows = token_env_rows.get(env, [])
+        endpoint_headers = _channel_endpoint_headers(channel_rows)
         _write_sheet(
             _ensure_sheet(wb, channel_sheet_title(env), ch_headers),
-            ch_headers + [BATCH_CONFIG_HEADER, ACTIVITY_HEADER],
+            ch_headers + endpoint_headers + [BATCH_CONFIG_HEADER, ACTIVITY_HEADER],
             rows_with_batch_config(channel_rows, "channels"),
             color_by="分组",
         )

@@ -34,6 +34,7 @@ CHANNEL_HEADERS = [
     "名称", "分组", "类型", "状态", "响应时间", "模型列表", "模型重定向",
     "base_url", "备注", AZURE_API_VERSION_HEADER, "部署时间",
 ]
+CHANNEL_ENDPOINT_HEADERS = ("备用 API 地址", "主备状态")
 CHANNEL_HEADERS_WITH_KEY = [
     "名称", "分组", "类型", "状态", "响应时间", "模型列表", "模型重定向",
     "base_url", "备注", AZURE_API_VERSION_HEADER, "密钥", "部署时间",
@@ -502,6 +503,16 @@ def channel_to_row(
     }
     if api_key is not None:
         row["密钥"] = str(api_key or "").strip()
+    if "backup_base_url" in channel:
+        row["备用 API 地址"] = str(channel.get("backup_base_url") or "").strip()
+    if "active_endpoint" in channel:
+        active_endpoint = str(channel.get("active_endpoint") or "").strip()
+        if active_endpoint == "primary":
+            row["主备状态"] = "主"
+        elif active_endpoint == "backup":
+            row["主备状态"] = "备"
+        else:
+            row["主备状态"] = active_endpoint
     return row
 
 
