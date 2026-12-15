@@ -2105,7 +2105,7 @@ npm run build
 | **多站点** | 各站独立 2FA，**不要**把同一验证码填到所有环境；建议先工作台认证 |
 | **上游限流** | `CriticalRateLimit` 默认约 **20 次 / 20 分钟**（登录、`/api/verify`、`/channel/{id}/key` 共用同一 **ClientIP** 桶）。工具侧：会话落盘复用、验证未过期跳过 `/api/verify`、**按剩余配额一次拉满**（不再固定砍成 15 条）、仅真限流/配额用尽才提示等待。运维可提高 `CRITICAL_RATE_LIMIT` |
 
-接口：`POST /api/data-summary/inspect-auth`（采集前审查）；`POST /api/data-summary/collect`（`include_keys` + 各站 `otp_code` / `totp_secret`；同一次多站可传 `output_path` 写入同一新文件）；续传：`POST /api/data-summary/fill-keys`（每次 1 个站点，更新最新 Excel）。服务端也会按站点地址从 `env/sites.json` 补齐 `totp_secret`。
+接口：`POST /api/data-summary/inspect-auth`（采集前审查）；`POST /api/data-summary/collect`（`include_keys` + 各站 `otp_code` / `totp_secret`；同一次多站可传 `output_path` 写入同一新文件，页面续写统一传本次 `.part.xlsx` 文件名，服务端映射到当前用户 Excel 目录，避免重复拼接路径）；续传：`POST /api/data-summary/fill-keys`（每次 1 个站点，更新最新 Excel）。服务端也会按站点地址从 `env/sites.json` 补齐 `totp_secret`。
 
 
 ### 输出文件

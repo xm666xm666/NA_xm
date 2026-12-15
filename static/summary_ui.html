@@ -576,7 +576,7 @@
         file.textContent = info.exists ? "文件已就绪" : "尚未生成";
         file.className = info.exists ? "ok" : "warn";
         $("fileMeta").appendChild(file);
-        if (info.filename) $("excelNameHint").textContent = info.path || info.filename;
+        if (info.filename) $("excelNameHint").textContent = `当前用户 Excel 目录/${info.filename}`;
         renderStats(info.summary, info.envs || ["test", "uat", "prod"]);
         $("btnDownload").disabled = summaryExcelBusy || !info.exists;
         const balInfo = info.balance || {};
@@ -767,7 +767,7 @@
           cancelled = true;
           break;
         }
-        if (result?.ok && result.file) collectOutputPath = result.file;
+        if (result?.ok) collectOutputPath = result.filename || result.file || "";
         if (result?.ok) okCount += 1;
         else {
           failCount += 1;
@@ -789,7 +789,7 @@
             });
             const finData = await fin.json().catch(() => ({}));
             if (fin.ok && finData.success && finData.data?.file) {
-              collectOutputPath = finData.data.file;
+              collectOutputPath = finData.data.filename || finData.data.file;
               addLog(`已发布完整文件 ${collectOutputPath}`, "ok");
             } else if (!fin.ok || finData.success === false) {
               addLog(finData.message || "发布完整 Excel 失败，请稍后点「下载 Excel」重试", "warn");
@@ -1163,12 +1163,18 @@
           try { window.parent.postMessage({ type: "na-flow-progress", progress: { step3: false } }, location.origin); } catch (_) {}
         }
         await refreshInfo();
-        return { ok, otpError, errorText, file: data.data?.file || "" };
+        return {
+          ok,
+          otpError,
+          errorText,
+          file: data.data?.file || "",
+          filename: data.data?.filename || "",
+        };
       } catch (e) {
         errorText = e.message || "";
         if (opts.operation && NAUi.isOperationCancelled(e)) {
           addLog(errorText, "warn");
-          return { ok: false, cancelled: true, otpError: false, errorText, file: "" };
+          return { ok: false, cancelled: true, otpError: false, errorText, file: "", filename: "" };
         }
         const otpError = isOtpError(errorText);
         addLog("采集失败: " + errorText, "warn");
@@ -1176,7 +1182,7 @@
           NAUi.showBanner("userBanner", "采集失败: " + errorText, "err");
           try { window.parent.postMessage({ type: "na-flow-progress", progress: { step3: false } }, location.origin); } catch (_) {}
         }
-        return { ok: false, otpError, errorText, file: "" };
+        return { ok: false, otpError, errorText, file: "", filename: "" };
       } finally {
         btn.disabled = false;
         btn.classList.remove("loading");

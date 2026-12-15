@@ -72,18 +72,20 @@ def _ensure_user_excel_dir(user_id: int | None = None) -> Path:
 def _resolve_user_excel_client_path(raw: str) -> Path:
     """把前端回传的文件路径解析为磁盘路径。
 
-    页面使用的 `file` / `path` 值是相对项目根目录的展示路径，例如
-    `excel/users/12/excel/xxx.part.xlsx`；不能再用当前用户工作目录做前缀，
-    否则会重复拼接出 `excel/users/12/excel/excel/users/12/...`。
+    页面续写只应发送文件名；为兼容旧页面，也接受相对项目根目录的展示路径，
+    例如 `excel/users/12/excel/xxx.part.xlsx`。这里统一解析到当前用户的 Excel
+    目录，避免再次拼接出 `excel/users/12/excel/excel/users/12/...`。
     """
     text = str(raw or "").strip().replace("\\", "/")
     if not text:
         raise ValueError("缺少文件路径")
-    path = (NEW_DIR / text).resolve()
-    try:
-        path.relative_to(_ensure_excel_dir().resolve())
-    except ValueError as exc:
-        raise ValueError("文件须位于当前用户 Excel 目录") from exc
+    excel_dir = _ensure_excel_dir().resolve()
+    if "/" not in text:
+        path = (excel_dir / Path(text).name).resolve()
+    else:
+        path = (NEW_DIR / text).resolve()
+    if path.parent != excel_dir:
+        raise ValueError("文件须直接位于当前用户 Excel 目录")
     return path
 
 
