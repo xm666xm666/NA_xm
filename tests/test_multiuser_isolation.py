@@ -118,3 +118,54 @@ def test_agent_thread_uses_job_owner_workspace(tmp_path, monkeypatch):
         "project_dir": tmp_path / "excel" / "users" / "7",
         "start_from": "summary",
     }
+
+
+def test_resolve_user_excel_client_path_uses_project_relative_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(12))
+
+    resolved = app_module._resolve_user_excel_client_path(
+        "excel/users/12/excel/ai网关_20261215102730.part.xlsx"
+    )
+
+    assert resolved == tmp_path / "excel" / "users" / "12" / "excel" / "ai网关_20261215102730.part.xlsx"
+
+
+def test_resolve_user_excel_client_path_rejects_other_users_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(12))
+
+    try:
+        app_module._resolve_user_excel_client_path("excel/users/99/excel/private.xlsx")
+    except ValueError as exc:
+        assert "当前用户 Excel 目录" in str(exc)
+    else:
+        raise AssertionError("应拒绝其他用户的 Excel 路径")
+
+
+def test_data_summary_finalize_accepts_project_relative_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(7))
+    monkeypatch.setattr(app_module, "_reload_batch_modules", lambda: None)
+
+    part = tmp_path / "excel" / "users" / "7" / "excel" / "ai网关_20261215102730.part.xlsx"
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_bytes(b"staging")
+
+    captured = {}
+
+    def fake_publish(path):
+        captured["path"] = path
+        return path
+
+    monkeypatch.setattr(app_module, "BATCH", {"publish_staging_excel": fake_publish})
+
+    with app_module.app.test_request_context(
+        "/api/data-summary/finalize",
+        method="POST",
+        json={"path": "excel/users/7/excel/ai网关_20261215102730.part.xlsx"},
+    ):
+        response = app_module.data_summary_finalize()
+
+    assert response.status_code == 200
+    assert captured["path"] == part

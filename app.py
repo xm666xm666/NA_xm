@@ -69,6 +69,24 @@ def _ensure_user_excel_dir(user_id: int | None = None) -> Path:
     return path
 
 
+def _resolve_user_excel_client_path(raw: str) -> Path:
+    """把前端回传的文件路径解析为磁盘路径。
+
+    页面使用的 `file` / `path` 值是相对项目根目录的展示路径，例如
+    `excel/users/12/excel/xxx.part.xlsx`；不能再用当前用户工作目录做前缀，
+    否则会重复拼接出 `excel/users/12/excel/excel/users/12/...`。
+    """
+    text = str(raw or "").strip().replace("\\", "/")
+    if not text:
+        raise ValueError("缺少文件路径")
+    path = (NEW_DIR / text).resolve()
+    try:
+        path.relative_to(_ensure_excel_dir().resolve())
+    except ValueError as exc:
+        raise ValueError("文件须位于当前用户 Excel 目录") from exc
+    return path
+
+
 def _store_excel_bytes(filename: str, data: bytes, *, user_id: int | None = None) -> Path:
     safe_name = Path(str(filename or "")).name
     if not safe_name:
@@ -5769,20 +5787,14 @@ def data_summary_collect():
     output_path = None
     raw_output = str(body.get("output_path") or body.get("target_file") or "").strip()
     if raw_output:
-        output_path = (_workspace_dir() / raw_output.replace("\\", "/")).resolve()
         try:
-            output_path.relative_to(_workspace_dir().resolve())
-        except ValueError:
-            return jsonify({"success": False, "message": "output_path 无效"}), 400
+            output_path = _resolve_user_excel_client_path(raw_output)
+        except ValueError as exc:
+            return jsonify({"success": False, "message": str(exc)}), 400
         if output_path.suffix.lower() != ".xlsx":
             return jsonify({"success": False, "message": "output_path 须为 .xlsx 文件"}), 400
         if not staging or not BATCH["is_staging_excel"](output_path):
             return jsonify({"success": False, "message": "采集始终实时拉取；分站续写仅支持本次采集的 .part.xlsx 暂存文件"}), 400
-        try:
-            output_path.relative_to(_ensure_excel_dir().resolve())
-        except ValueError:
-            return jsonify({"success": False, "message": "output_path 须位于当前用户 Excel 目录"}), 400
-
     excel_path = BATCH["default_excel_path"](_workspace_dir())
 
     try:
@@ -5841,11 +5853,10 @@ def data_summary_finalize():
     raw = str(body.get("path") or body.get("file") or body.get("output_path") or "").strip()
     if not raw:
         return jsonify({"success": False, "message": "缺少待发布文件路径"}), 400
-    path = (_workspace_dir() / raw.replace("\\", "/")).resolve()
     try:
-        path.relative_to(_ensure_excel_dir().resolve())
-    except ValueError:
-        return jsonify({"success": False, "message": "文件须位于当前用户 Excel 目录"}), 400
+        path = _resolve_user_excel_client_path(raw)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
     try:
         published = BATCH["publish_staging_excel"](path)
     except FileNotFoundError as exc:
