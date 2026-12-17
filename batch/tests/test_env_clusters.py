@@ -34,6 +34,17 @@ class EnvClusterTests(unittest.TestCase):
         )
         self.assertEqual(keys, ["test", "prod", "lab"])
 
+    def test_ordered_keys_respects_saved_site_order(self):
+        keys = ordered_site_keys(
+            {
+                "_site_order": ["prod", "lab", "test"],
+                "test": {"base_url": "https://t.example"},
+                "prod": {"base_url": "https://p.example"},
+                "lab": {"base_url": "https://lab.example"},
+            }
+        )
+        self.assertEqual(keys, ["prod", "lab", "test"])
+
     def test_public_host_strips_path(self):
         self.assertEqual(public_host("https://na.example.com/console"), "na.example.com")
         self.assertEqual(public_host(""), "")

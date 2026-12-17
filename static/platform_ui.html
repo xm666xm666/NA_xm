@@ -125,6 +125,14 @@
       display: grid; grid-template-columns: 1fr auto; gap: .7rem; align-items: center;
       padding: .7rem .8rem; border: 1px solid var(--na-border); border-radius: .7rem;
       background: color-mix(in srgb, var(--na-panel-solid) 45%, transparent);
+      cursor: grab;
+      transition: border-color .15s ease, background .15s ease, opacity .15s ease;
+    }
+    .site-manage-item:active { cursor: grabbing; }
+    .site-manage-item.dragging {
+      opacity: .45;
+      border-color: var(--na-accent, #22d3ee);
+      background: color-mix(in srgb, var(--na-accent, #22d3ee) 12%, transparent);
     }
     .site-manage-main { min-width: 0; display: grid; gap: .2rem; }
     .site-manage-main strong { font-size: .8rem; color: var(--na-text); }
@@ -1312,6 +1320,8 @@
         state.sites.forEach((site) => {
           const row = document.createElement("div");
           row.className = "site-manage-item";
+          row.draggable = true;
+          row.dataset.env = String(site.env || "");
           const main = document.createElement("div");
           main.className = "site-manage-main";
           const title = document.createElement("strong");
@@ -1333,8 +1343,60 @@
           remove.addEventListener("click", () => deleteSite(site));
           actions.append(edit, remove);
           row.append(main, actions);
+          row.addEventListener("dragstart", (event) => {
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", String(site.env || ""));
+            row.classList.add("dragging");
+          });
+          row.addEventListener("dragend", () => row.classList.remove("dragging"));
+          row.addEventListener("dragover", (event) => {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            const list = row.parentElement;
+            if (!list) return;
+            const after = getPlatformDragAfterElement(list, event.clientY);
+            if (after == null) list.append(row);
+            else list.insertBefore(row, after);
+          });
+          row.addEventListener("drop", async (event) => {
+            event.preventDefault();
+            await persistSiteOrder();
+          });
           wrap.append(row);
         });
+      }
+
+      function getPlatformDragAfterElement(container, y) {
+        const rows = [...container.querySelectorAll(".site-manage-item:not(.dragging)")];
+        return rows.reduce((closest, child) => {
+          const box = child.getBoundingClientRect();
+          const offset = y - box.top - box.height / 2;
+          if (offset < 0 && offset > closest.offset) return { offset, element: child };
+          return closest;
+        }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
+      }
+
+      async function persistSiteOrder() {
+        const order = [...document.querySelectorAll("#siteManageList .site-manage-item")].map((row) => String(row.dataset.env || ""));
+        const original = state.sites.map((site) => String(site.env || ""));
+        if (!order.length || order.join("|") === original.join("|")) {
+          renderSiteManage();
+          return;
+        }
+        try {
+          await request("/api/platform/sites/order", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ envs: order })
+          });
+          await loadSites();
+          renderSiteManage();
+          NAUi.toast("预设顺序已保存", "ok");
+        } catch (error) {
+          await loadSites();
+          renderSiteManage();
+          NAUi.toast(error.message, "err");
+        }
       }
       async function deleteSite(site) {
         if (!confirm(`确定删除 ${site.label || site.env} 吗？此操作不可撤销。`)) return;

@@ -45,11 +45,22 @@ def is_site_config_key(key: str) -> bool:
 
 
 def ordered_site_keys(data: dict | None) -> list[str]:
-    """sites.json 顶层站点 key：旧 test/uat/prod 优先，其后追加其它已出现的站点键。"""
+    """sites.json 顶层站点 key。
+
+    若存在 ``_site_order`` 元数据，则完全以它为准（用户拖动保存的顺序）；
+    否则维持旧行为：test/uat/prod 优先，其后追加其它已出现的站点键。
+    """
     if not isinstance(data, dict):
         return []
     keys: list[str] = []
     seen: set[str] = set()
+    saved_order = data.get("_site_order")
+    if isinstance(saved_order, list):
+        for raw_key in saved_order:
+            key = str(raw_key or "").strip()
+            if key in data and key not in seen and is_site_config_key(key):
+                keys.append(key)
+                seen.add(key)
     for key in LEGACY_ORDER:
         if key in data and is_site_config_key(key) and key not in seen:
             keys.append(key)

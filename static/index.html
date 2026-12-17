@@ -108,6 +108,14 @@
       display: flex; align-items: center; justify-content: space-between; gap: 0.65rem;
       padding: 0.6rem 0.7rem; border: 1px solid var(--na-border); border-radius: 10px;
       background: rgba(15, 23, 42, 0.24);
+      cursor: grab;
+      transition: border-color .15s ease, background .15s ease, opacity .15s ease;
+    }
+    .ws-site-manage-item:active { cursor: grabbing; }
+    .ws-site-manage-item.dragging {
+      opacity: .45;
+      border-color: var(--na-accent, #22d3ee);
+      background: rgba(34, 211, 238, .08);
     }
     .ws-site-manage-main { display: flex; flex-direction: column; min-width: 0; }
     .ws-site-manage-main strong { font-size: 0.85rem; }
@@ -1116,6 +1124,8 @@
       wsSites.forEach((site) => {
         const row = document.createElement("div");
         row.className = "ws-site-manage-item";
+        row.draggable = true;
+        row.dataset.env = String(site.env || "");
         const main = document.createElement("div");
         main.className = "ws-site-manage-main";
         main.innerHTML = `<strong>${escapeHtml(site.label || site.env)}</strong><span>${escapeHtml(site.base_url || "")} · ${escapeHtml(site.username || "")}</span>`;
@@ -1129,8 +1139,61 @@
         remove.addEventListener("click", () => deleteWsSite(site));
         actions.append(edit, remove);
         row.append(main, actions);
+        row.addEventListener("dragstart", (event) => {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", String(site.env || ""));
+          row.classList.add("dragging");
+        });
+        row.addEventListener("dragend", () => row.classList.remove("dragging"));
+        row.addEventListener("dragover", (event) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const list = row.parentElement;
+          if (!list) return;
+          const after = getDragAfterElement(list, event.clientY);
+          if (after == null) list.append(row);
+          else list.insertBefore(row, after);
+        });
+        row.addEventListener("drop", async (event) => {
+          event.preventDefault();
+          await persistWsSiteOrder();
+        });
         wrap.append(row);
       });
+    }
+
+    function getDragAfterElement(container, y) {
+      const rows = [...container.querySelectorAll(".ws-site-manage-item:not(.dragging)")];
+      return rows.reduce((closest, child) => {
+        const box = child.getBoundingClientRect();
+        const offset = y - box.top - box.height / 2;
+        if (offset < 0 && offset > closest.offset) return { offset, element: child };
+        return closest;
+      }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
+    }
+
+    async function persistWsSiteOrder() {
+      const order = [...document.querySelectorAll("#wsSiteManageList .ws-site-manage-item")].map((row) => String(row.dataset.env || ""));
+      const original = wsSites.map((site) => String(site.env || ""));
+      if (!order.length || order.join("|") === original.join("|")) {
+        renderWsSiteManage();
+        return;
+      }
+      try {
+        await requestJson("/api/platform/sites/order", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ envs: order }),
+        });
+        await loadWsSites();
+        renderWsSiteManage();
+        NAUi.toast("预设顺序已保存", "ok");
+        try { NAUi.broadcastToFrames({ type: "na-auth-changed", kinds: [] }); } catch (_) {}
+      } catch (e) {
+        await loadWsSites();
+        renderWsSiteManage();
+        NAUi.toast(e.message || String(e), "err");
+      }
     }
 
     async function openWsSiteManage() {

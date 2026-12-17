@@ -23,6 +23,7 @@ venv.bak/
 .ruff_cache/
 .tox/
 .nox/
+config/preferences/
 
 # 仅在本机保留：上游只读参考源码、文档与编辑器配置，不得修改且不提交到公开仓库
 ai-cloud*/

@@ -293,13 +293,13 @@
 
   <script>
     const $ = (id) => document.getElementById(id);
-    const ENV_ORDER = ["test", "uat", "prod"];
     let fileReady = false;
     let analysisReady = false;
     let canFillKeys = false;
     let lastKeyStatus = null;
     let envSites = [];
-    let selectedEnvs = new Set(ENV_ORDER);
+    let selectedEnvs = new Set();
+    let sitePrefsLoaded = false;
     let hygienePayload = { actions: [], disabled_actions: [] };
     let pendingStatus = { action: "disable", keys: [], force_hold: false, file: "", dryOk: false };
     let statusModalBusy = false;
@@ -568,7 +568,8 @@
       $("disableModalTitle").textContent = enabling ? "预启用确认" : "预禁用确认";
       $("disableConfirm").textContent = enabling ? "确认重新启用" : "确认禁用";
       $("disableModalHint").textContent = `将按名称匹配${enabling ? "重新启用" : "禁用"}。渠道 ${JSON.stringify(pack.channel_count || {})} · 令牌 ${JSON.stringify(pack.token_count || {})}。跳过 ${ (pack.skipped || []).length } 条。`;
-      $("disableModalBody").innerHTML = ENV_ORDER.map((env) =>
+      const previewEnvs = envSites.map((site) => site.env).filter((env) => selectedEnvs.has(env));
+      $("disableModalBody").innerHTML = previewEnvs.map((env) =>
         `<p><strong>${env.toUpperCase()} 渠道</strong></p><pre class="na-preview-pre">${esc(ch[env] || "（无）")}</pre><p><strong>${env.toUpperCase()} 令牌</strong></p><pre class="na-preview-pre">${esc(tk[env] || "（无）")}</pre>`
       ).join("") + (skipped ? `<p><strong>跳过</strong></p><pre class="na-preview-pre">${esc(skipped)}</pre>` : "");
     }
@@ -690,10 +691,7 @@
     }
 
     function siteStatusOrder() {
-      return [
-        ...ENV_ORDER.filter((env) => envSites.some((site) => site.env === env)),
-        ...envSites.map((site) => site.env).filter((env) => !ENV_ORDER.includes(env)),
-      ];
+      return envSites.map((site) => site.env).filter((env) => selectedEnvs.has(env));
     }
 
     function statusTextForEnv(item) {
@@ -795,12 +793,26 @@
       }));
     }
 
+    async function saveOverviewSiteSelection() {
+      try {
+        await fetch("/api/overview/preferences", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ selected_envs: [...selectedEnvs] }),
+        });
+      } catch (e) {
+        addLog("保存一表总览站点选择失败: " + (e.message || e), "warn");
+      }
+    }
+
     async function loadEnvSites() {
       try {
         const resp = await fetch("/api/env-sites");
         const data = await resp.json();
         const map = data.sites || {};
-        const available = data.available || ENV_ORDER.filter((k) => map[k]);
+        const available = Array.isArray(data.available) && data.available.length
+          ? data.available
+          : Object.keys(map).filter((key) => map[key] && map[key].base_url);
         envSites = [];
         available.forEach((key) => {
           const site = map[key];
@@ -818,8 +830,26 @@
             otp_code: "",
           });
         });
+        if (!sitePrefsLoaded) {
+          try {
+            const prefsResp = await fetch("/api/overview/preferences");
+            const prefsData = await prefsResp.json();
+            if (prefsData.success && prefsData.data) {
+              selectedEnvs = new Set(prefsData.data.selected_envs || []);
+            } else {
+              selectedEnvs = new Set(envSites.map((site) => site.env));
+            }
+          } catch (_) {
+            selectedEnvs = new Set(envSites.map((site) => site.env));
+          }
+          sitePrefsLoaded = true;
+        }
       } catch (e) {
         addLog("读取 env/sites.json 失败: " + (e.message || e), "warn");
+        if (!sitePrefsLoaded) {
+          selectedEnvs = new Set();
+          sitePrefsLoaded = true;
+        }
       }
       renderChips();
     }
@@ -1534,6 +1564,7 @@
       if (selectedEnvs.has(env)) selectedEnvs.delete(env);
       else selectedEnvs.add(env);
       renderChips();
+      saveOverviewSiteSelection();
     });
 
     loadEnvSites().then(async () => {

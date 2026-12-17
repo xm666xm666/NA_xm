@@ -941,9 +941,6 @@ def _write_env_site_data(data: dict[str, Any]) -> None:
     for key, value in (data or {}).items():
         if str(key).startswith("_"):
             ordered[key] = value
-    for key in ("test", "uat", "prod"):
-        if key in data:
-            ordered[key] = data[key]
     for key in BATCH["ordered_site_keys"](data):
         if key not in ordered:
             ordered[key] = data[key]
@@ -1018,6 +1015,68 @@ def _delete_env_site_config(env_key: str) -> dict[str, Any]:
     data.pop(env_key, None)
     _write_env_site_data(data)
     return {"env": env_key, "label": str(raw_site.get("label") or env_key.upper())}
+
+
+def _set_env_site_order(raw_envs: Any) -> list[str]:
+    """保存用户拖拽后的站点顺序，并要求顺序与当前已配置站点完全一致。"""
+    if not isinstance(raw_envs, list):
+        raise ValueError("请提交站点顺序数组")
+    data = _load_env_site_data()
+    current = (_load_env_sites().get("available") or [])
+    if not current:
+        raise ValueError("暂无已配置站点，无法排序")
+
+    ordered_envs: list[str] = []
+    for raw in raw_envs:
+        env = str(raw or "").strip().lower()
+        if env and env not in ordered_envs:
+            ordered_envs.append(env)
+    if len(ordered_envs) != len(current) or set(ordered_envs) != set(current):
+        raise ValueError("排序列表必须包含当前全部站点，且不能重复")
+    data["_site_order"] = ordered_envs
+    _write_env_site_data(data)
+    return ordered_envs
+
+
+def _overview_preferences_path() -> Path:
+    user = IDENTITY.current_user()
+    user_id = int(user.id) if user and getattr(user, "id", None) is not None else None
+    if user_id is None:
+        return NEW_DIR / "config" / "preferences" / "default" / "overview.json"
+    return NEW_DIR / "config" / "preferences" / "users" / str(user_id) / "overview.json"
+
+
+def _load_overview_preferences() -> dict[str, Any]:
+    path = _overview_preferences_path()
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_overview_preferences(prefs: dict[str, Any]) -> None:
+    path = _overview_preferences_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(prefs, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _overview_preferences_payload() -> dict[str, Any]:
+    configured_envs = [str(item.get("env") or "").strip().lower() for item in _env_site_payloads()]
+    configured_envs = [env for env in configured_envs if env]
+    prefs = _load_overview_preferences()
+    has_saved = isinstance(prefs.get("selected_envs"), list)
+    saved_envs = [str(item or "").strip().lower() for item in (prefs.get("selected_envs") or [])]
+    selected_envs = [env for env in saved_envs if env in configured_envs]
+    if not has_saved:
+        selected_envs = configured_envs
+    return {
+        "selected_envs": selected_envs,
+        "has_saved": has_saved,
+        "all_envs": configured_envs,
+    }
 
 
 @app.get("/api/env-sites")
@@ -1102,6 +1161,20 @@ def api_platform_site_create():
         data = _create_env_site_config(body)
         IDENTITY.store.audit("platform.site.created", resource=f"env:{data['env']}", detail={"env": data["env"], "label": data.get("label", "")})
         return jsonify({"success": True, "data": data, "message": "站点已新增"})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "message": _user_facing_error(exc)}), 400
+
+
+@app.put("/api/platform/sites/order")
+def api_platform_site_order():
+    """保存预设站点拖拽顺序；工作台与 NA 信息共用同一份顺序。"""
+    _ensure_batch()
+    body = request.get_json(silent=True) or {}
+    try:
+        raw_order = body.get("envs", body.get("order"))
+        order = _set_env_site_order(raw_order)
+        IDENTITY.store.audit("platform.site.reordered", resource="env:sites", detail={"envs": order})
+        return jsonify({"success": True, "data": {"order": order}, "message": "预设顺序已保存"})
     except Exception as exc:  # noqa: BLE001
         return jsonify({"success": False, "message": _user_facing_error(exc)}), 400
 
@@ -3619,6 +3692,39 @@ def api_upstream_combined_download():
     if not excel_path or not excel_path.exists():
         return jsonify({"success": False, "message": "尚未生成汇总 Excel，请先点「一键采集全部上游」"}), 404
     return _send_excel_attachment(excel_path)
+
+
+@app.get("/api/overview/preferences")
+def api_overview_preferences_get():
+    """返回当前用户一表总览的站点选择，未保存时默认全选当前已配置站点。"""
+    _ensure_batch()
+    try:
+        return jsonify({"success": True, "data": _overview_preferences_payload()})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "message": _user_facing_error(exc)}), 400
+
+
+@app.put("/api/overview/preferences")
+def api_overview_preferences_put():
+    """保存当前用户一表总览选中的站点，下次登录或刷新自动恢复。"""
+    _ensure_batch()
+    body = request.get_json(silent=True) or {}
+    configured_envs = [str(item.get("env") or "").strip().lower() for item in _env_site_payloads()]
+    configured_envs = [env for env in configured_envs if env]
+    raw_selected = body.get("selected_envs")
+    if not isinstance(raw_selected, list):
+        return jsonify({"success": False, "message": "请提交 selected_envs 数组"}), 400
+    selected_envs: list[str] = []
+    for raw in raw_selected:
+        env = str(raw or "").strip().lower()
+        if env and env in configured_envs and env not in selected_envs:
+            selected_envs.append(env)
+    _save_overview_preferences({"selected_envs": selected_envs})
+    return jsonify({
+        "success": True,
+        "data": _overview_preferences_payload(),
+        "message": "一表总览站点选择已保存",
+    })
 
 
 @app.get("/api/overview/info")
