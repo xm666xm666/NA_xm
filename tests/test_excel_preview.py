@@ -76,6 +76,20 @@ def test_excel_preview_content_reads_workbook(tmp_path, monkeypatch):
     assert payload["rows"] == [["A", "启用"], ["B", "禁用"]]
 
 
+def test_excel_preview_content_evaluates_sum_formula(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(1))
+
+    path = app_module._ensure_user_excel_dir(1) / "sum.xlsx"
+    _write_workbook(path, [["名称", "费用"], ["A", 1], ["B", 2], ["合计", "=SUM(B2:B3)"]])
+    resolved = app_module._resolve_preview_excel("excel/sum.xlsx")
+
+    payload = app_module._read_excel_preview_payload(resolved, "数据", 10, 0)
+
+    assert payload["total_rows"] == 3
+    assert payload["rows"][2] == ["合计", 3]
+
+
 def test_excel_preview_delete_endpoint_removes_file(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
     monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(1))

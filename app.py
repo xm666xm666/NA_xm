@@ -1218,12 +1218,236 @@ def _excel_cell_json(value: Any) -> Any:
     return str(value)
 
 
+def _split_excel_formula_args(args_text: str) -> list[str]:
+    parts: list[str] = []
+    start = 0
+    depth = 0
+    in_quote = False
+    quote_char = ""
+    for index, char in enumerate(args_text):
+        if in_quote:
+            if char == quote_char:
+                in_quote = False
+            continue
+        if char in ('"', "'"):
+            in_quote = True
+            quote_char = char
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        elif char == "," and depth == 0:
+            parts.append(args_text[start:index].strip())
+            start = index + 1
+    parts.append(args_text[start:].strip())
+    return [part for part in parts if part]
+
+
+def _excel_column_index(value: Any) -> int:
+    text = str(value or "").strip().upper()
+    result = 0
+    for char in text:
+        if not "A" <= char <= "Z":
+            return 0
+        result = (result * 26) + (ord(char) - 64)
+    return result
+
+
+def _parse_excel_address(token: str) -> tuple[int | None, int]:
+    """Return ``(row, column)``; ``row`` is ``None`` for a whole-column address."""
+    text = str(token or "").strip()
+    if "!" in text:
+        text = text.rsplit("!", 1)[-1]
+    match = re.match(r"^\$?([A-Za-z]{1,3})(?:\$?([1-9]\d*))?$", text)
+    if not match:
+        raise ValueError(f"无法识别的单元格地址：{token}")
+    column = _excel_column_index(match.group(1))
+    if not column:
+        raise ValueError(f"无法识别的列地址：{token}")
+    return (int(match.group(2)) if match.group(2) else None), column
+
+
+def _parse_excel_reference(token: str) -> tuple[str, int, int | None, int, int | None]:
+    """Parse an Excel reference into ``(sheet, min_row, max_row, min_col, max_col)``.
+
+    ``max_row``/``max_col`` can be ``None`` when the reference spans a whole row or
+    column; callers resolve those against the worksheet dimensions.
+    """
+    text = str(token or "").strip()
+    sheet = ""
+    if "!" in text:
+        sheet, text = text.rsplit("!", 1)
+        sheet = sheet.strip().strip("'")
+    if ":" in text:
+        left, right = text.split(":", 1)
+        left_row, left_col = _parse_excel_address(left)
+        right_row, right_col = _parse_excel_address(right)
+        min_col = min(left_col, right_col)
+        max_col = max(left_col, right_col)
+        if left_row is None and right_row is None:
+            return sheet, 1, None, min_col, max_col
+        if left_row is None or right_row is None:
+            raise ValueError(f"无法识别单元格范围：{token}")
+        return sheet, min(left_row, right_row), max(left_row, right_row), min_col, max_col
+    row, column = _parse_excel_address(text)
+    if row is None:
+        return sheet, 1, None, column, column
+    return sheet, row, row, column, column
+
+
+def _resolve_excel_reference_values(
+    wb: Any,
+    ws: Any,
+    token: str,
+    cache: dict[tuple[Any, ...], list[Any]],
+) -> list[Any]:
+    sheet, min_row, max_row, min_col, max_col = _parse_excel_reference(token)
+    target = wb[sheet] if sheet else ws
+    sheet_rows = max(0, int(target.max_row or 0))
+    sheet_cols = max(0, int(target.max_column or 0))
+    min_row = max(1, int(min_row))
+    max_row = sheet_rows if max_row is None else min(sheet_rows, int(max_row))
+    min_col = max(1, int(min_col))
+    max_col = sheet_cols if max_col is None else min(sheet_cols, int(max_col))
+    if sheet_rows <= 0 or sheet_cols <= 0 or min_row > max_row or min_col > max_col:
+        return []
+    key = (target.title, min_row, max_row, min_col, max_col)
+    if key not in cache:
+        raw_rows = target.iter_rows(
+            min_row=min_row,
+            max_row=max_row,
+            min_col=min_col,
+            max_col=max_col,
+            values_only=True,
+        )
+        cache[key] = [cell for row in raw_rows for cell in row]
+    return list(cache[key])
+
+
+def _numeric_excel_values(values: list[Any]) -> list[float]:
+    numbers: list[float] = []
+    for value in values:
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            numbers.append(float(value))
+            continue
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                continue
+            try:
+                numbers.append(float(text))
+            except ValueError:
+                continue
+    return numbers
+
+
+def _format_excel_number(value: float) -> int | float:
+    if value.is_integer():
+        return int(value)
+    return value
+
+
+def _evaluate_excel_formula(
+    wb: Any,
+    ws: Any,
+    formula: Any,
+    cache: dict[tuple[Any, ...], list[Any]],
+) -> Any:
+    text = str(formula or "").strip()
+    if not text.startswith("="):
+        return formula
+    body = text[1:].strip()
+    if not body:
+        return formula
+    match = re.match(r"^([A-Za-z_][A-Za-z0-9_.]*)\s*\((.*)\)$", body, re.S)
+    if not match:
+        try:
+            values = _resolve_excel_reference_values(wb, ws, body, cache)
+        except (TypeError, ValueError):
+            return formula
+        return values[0] if values else None
+
+    function_name = match.group(1).upper()
+    args = _split_excel_formula_args(match.group(2).strip())
+
+    if function_name == "SUBTOTAL":
+        if not args:
+            return formula
+        try:
+            code = int(float(args[0]))
+        except ValueError:
+            return formula
+        subtotal_values: list[Any] = []
+        for arg in args[1:]:
+            if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in ('"', "'"):
+                subtotal_values.append(arg[1:-1])
+                continue
+            try:
+                float(arg)
+                subtotal_values.append(float(arg))
+                continue
+            except ValueError:
+                pass
+            try:
+                subtotal_values.extend(_resolve_excel_reference_values(wb, ws, arg, cache))
+            except (TypeError, ValueError):
+                continue
+        subtotal_numbers = _numeric_excel_values(subtotal_values)
+        if code in (1, 101):
+            return _format_excel_number(sum(subtotal_numbers) / len(subtotal_numbers)) if subtotal_numbers else None
+        if code in (2, 102):
+            return len(subtotal_numbers)
+        if code in (3, 103):
+            return sum(1 for value in subtotal_values if value not in (None, ""))
+        if code in (4, 104):
+            return _format_excel_number(max(subtotal_numbers)) if subtotal_numbers else None
+        if code in (5, 105):
+            return _format_excel_number(min(subtotal_numbers)) if subtotal_numbers else None
+        if code in (9, 109):
+            return _format_excel_number(sum(subtotal_numbers))
+        return formula
+
+    values: list[Any] = []
+    for arg in args:
+        if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in ('"', "'"):
+            values.append(arg[1:-1])
+            continue
+        try:
+            float(arg)
+            values.append(float(arg))
+            continue
+        except ValueError:
+            pass
+        try:
+            values.extend(_resolve_excel_reference_values(wb, ws, arg, cache))
+        except (TypeError, ValueError):
+            continue
+
+    numbers = _numeric_excel_values(values)
+    if function_name == "SUM":
+        return _format_excel_number(sum(numbers))
+    if function_name == "AVERAGE":
+        return _format_excel_number(sum(numbers) / len(numbers)) if numbers else None
+    if function_name == "COUNT":
+        return len(numbers)
+    if function_name == "COUNTA":
+        return sum(1 for value in values if value not in (None, ""))
+    if function_name == "MIN":
+        return _format_excel_number(min(numbers)) if numbers else None
+    if function_name == "MAX":
+        return _format_excel_number(max(numbers)) if numbers else None
+    return formula
+
+
 def _read_excel_preview_payload(path: Path, sheet: str, limit: int, offset: int) -> dict[str, Any]:
     from openpyxl import load_workbook
 
     limit = max(1, min(int(limit), 500))
     offset = max(0, int(offset))
-    wb = load_workbook(path, read_only=True, data_only=True)
+    wb = load_workbook(path, read_only=True, data_only=False)
     try:
         sheets = list(wb.sheetnames)
         selected = sheet if sheet in sheets else (sheets[0] if sheets else "")
@@ -1254,8 +1478,16 @@ def _read_excel_preview_payload(path: Path, sheet: str, limit: int, offset: int)
         if start_row <= end_row:
             raw_rows = list(ws.iter_rows(min_row=start_row, max_row=end_row, values_only=True))
         preview_columns = min(max_column or len(header), 200)
+        formula_cache: dict[tuple[Any, ...], list[Any]] = {}
+
+        def preview_cell(cell: Any) -> Any:
+            if isinstance(cell, str) and cell.startswith("="):
+                return _excel_cell_json(_evaluate_excel_formula(wb, ws, cell, formula_cache))
+            return _excel_cell_json(cell)
+
+        header = [preview_cell(cell) for cell in (header or ())[:preview_columns]]
         rows = [
-            [_excel_cell_json(cell) for cell in (row or ())[:preview_columns]]
+            [preview_cell(cell) for cell in (row or ())[:preview_columns]]
             for row in raw_rows
         ]
         return {

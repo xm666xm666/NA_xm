@@ -1843,7 +1843,7 @@ Azure OpenAI 账号在门户 **标记（Tags）** 里约定一条：
 | -- | ---- |
 | 文件范围 | 递归枚举当前用户目录 `excel/users/<当前用户ID>/` 下全部 `.xlsx`，跳过 `~$` 临时文件；按修改时间倒序，最多展示 500 个 |
 | 文件列表 | 展示文件名、路径、大小、修改时间；顶部支持按文件名或路径过滤 |
-| 内容预览 | 选择文件后加载 Sheet 列表，切换 Sheet 分页读取；默认每页 100 行，最多 500 行 / 200 列，超出的列会提示已截断。表头与数据均为只读；表格最左列固定展示跨分页连续行号 |
+| 内容预览 | 选择文件后加载 Sheet 列表，切换 Sheet 分页读取；默认每页 100 行，最多 500 行 / 200 列，超出的列会提示已截断。表头与数据均为只读；表格最左列固定展示跨分页连续行号；公式单元格会在预览端实时计算，支持 `SUM`、`SUBTOTAL`、`AVERAGE`、`COUNT`、`COUNTA`、`MIN`、`MAX` 等常见函数，因此没有缓存结果的合计行也能正常显示数值 |
 | 下载 | 对当前所选文件调用 `/api/excel-preview/download`，由浏览器下载原文件 |
 | 销毁 | 对当前所选文件二次确认后删除磁盘文件，删除前经过路径校验，只允许位于当前用户目录内 |
 | 清理策略 | 可设置保留天数（非负整数）、是否启用策略、是否自动清理；开关卡片式 UI 与主题同步；策略按账户保存在 `config/preferences/users/<用户ID>/excel_preview.json`（已 gitignore）。自动清理仅在「启用 + 自动清理 + 保留天数 > 0」时，在打开文件列表时执行，且同一自然日只清理一次 |
@@ -2850,7 +2850,7 @@ python agent/tests/test_pipeline_runner.py
 | 方法 | 路径 | 说明 |
 | ---- | ---- | ---- |
 | `GET` | `/api/excel-preview/files` | 列出当前用户目录全部 `.xlsx`；启用自动清理时先执行一次当日清理，`data.auto_cleaned` 返回本次删除的文件名 |
-| `GET` | `/api/excel-preview/content` | 只读预览。参数 `file`/`id`、`sheet`、`limit`（默认 100，最大 500）、`offset`。返回 Sheet 列表、表头、当前分页行、总行/列与截断标记 |
+| `GET` | `/api/excel-preview/content` | 只读预览。参数 `file`/`id`、`sheet`、`limit`（默认 100，最大 500）、`offset`。返回 Sheet 列表、表头、当前分页行、总行/列与截断标记；常见公式会在服务端计算后返回，未支持的公式回传公式文本 |
 | `GET` | `/api/excel-preview/download` | 下载指定 Excel，路径必须位于当前用户目录 |
 | `DELETE` | `/api/excel-preview/file` | 销毁指定 Excel，返回删除文件名 |
 | `GET` | `/api/excel-preview/policy` | 读取当前用户清理策略与过期文件匹配数 |
