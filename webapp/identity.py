@@ -61,10 +61,11 @@ FEATURE_UPSTREAM = "upstream"
 FEATURE_UPSTREAM_CREATE = "upstream_create"
 FEATURE_UPSTREAM_BILL = "upstream_bill"
 FEATURE_OVERVIEW = "overview"
+FEATURE_EXCEL_PREVIEW = "excel_preview"
 FEATURE_AGENT = "agent"
 FEATURE_EXTRACTION = "extraction"
 FEATURE_USER_ADMIN = "user_admin"
-DEFAULT_USER_FEATURES = frozenset({FEATURE_EXTRACTION})
+DEFAULT_USER_FEATURES = frozenset({FEATURE_EXTRACTION, FEATURE_EXCEL_PREVIEW})
 
 # 可由超管逐账户授予的功能；角色标签不再隐式授予这些权限。
 FEATURE_OPTIONS = (
@@ -77,6 +78,7 @@ FEATURE_OPTIONS = (
     (FEATURE_UPSTREAM_CREATE, "上游创建", "通过火山 Access Key 创建项目与推理接入点"),
     (FEATURE_UPSTREAM_BILL, "上游账单", "采集和导出云厂商账单"),
     (FEATURE_OVERVIEW, "一表总览", "查看总览、卫生策略和智能分析"),
+    (FEATURE_EXCEL_PREVIEW, "表格预览", "预览当前用户 Excel 文件并可下载、销毁与设置清理策略"),
     (FEATURE_AGENT, "智能体", "创建并执行智能体任务"),
 )
 FEATURE_KEYS = frozenset(feature for feature, _label, _description in FEATURE_OPTIONS)
@@ -142,7 +144,9 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(512))
     role: Mapped[str] = mapped_column(String(24), default=ROLE_USER, index=True)
-    features_json: Mapped[str] = mapped_column(Text, default='["extraction"]', server_default='["extraction"]', nullable=False)
+    features_json: Mapped[str] = mapped_column(
+        Text, default='["excel_preview", "extraction"]', server_default='["excel_preview", "extraction"]', nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -663,7 +667,7 @@ class IdentityManager:
         if path.startswith("/api/overview/"):
             return FEATURE_OVERVIEW
         if path.startswith("/api/excel-preview/"):
-            return FEATURE_OVERVIEW
+            return FEATURE_EXCEL_PREVIEW
         if path.startswith("/api/agent/") or path == "/api/agent/run":
             return FEATURE_AGENT
         if path in {"/api/extract", "/api/extract-token", "/api/llm-presets"}:

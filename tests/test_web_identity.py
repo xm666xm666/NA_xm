@@ -21,6 +21,7 @@ from webapp.identity import (
     FEATURE_AGENT,
     FEATURE_BATCH,
     FEATURE_DATA_SUMMARY,
+    FEATURE_EXCEL_PREVIEW,
     FEATURE_EXTRACTION,
     FEATURE_OVERVIEW,
     FEATURE_PLATFORM,
@@ -126,6 +127,9 @@ class WebsiteIdentityTests(unittest.TestCase):
     def test_logs_list_api_uses_batch_feature(self) -> None:
         self.assertEqual(self.identity.api_feature("/api/logs/list"), FEATURE_BATCH)
 
+    def test_excel_preview_api_uses_dedicated_feature(self) -> None:
+        self.assertEqual(self.identity.api_feature("/api/excel-preview/files"), FEATURE_EXCEL_PREVIEW)
+
     def test_bootstrap_admin_login_and_user_management(self) -> None:
         login_page = self.client.get("/login")
         self.assertEqual(login_page.status_code, 200)
@@ -147,6 +151,7 @@ class WebsiteIdentityTests(unittest.TestCase):
                 FEATURE_UPSTREAM_CREATE,
                 FEATURE_UPSTREAM_BILL,
                 FEATURE_OVERVIEW,
+                FEATURE_EXCEL_PREVIEW,
                 FEATURE_AGENT,
                 FEATURE_EXTRACTION,
                 FEATURE_USER_ADMIN,
@@ -236,7 +241,9 @@ class WebsiteIdentityTests(unittest.TestCase):
             username="role-user", email="role-user@example.com", password="test-password-2026", role=ROLE_USER, email_verified=True
         )
         self._assume_user(user)
-        self.assertSetEqual(set(self.client.get("/auth/me").get_json()["features"]), {FEATURE_EXTRACTION})
+        self.assertSetEqual(
+            set(self.client.get("/auth/me").get_json()["features"]), {FEATURE_EXTRACTION, FEATURE_EXCEL_PREVIEW}
+        )
         for path in ("/api/workspace/summary", "/api/artifacts?kind=summary", "/api/artifacts?kind=upstream"):
             self.assertEqual(self.client.get(path).status_code, 403, path)
         self.assertEqual(self.client.get("/api/platform/test/capabilities").status_code, 403)
