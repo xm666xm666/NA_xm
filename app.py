@@ -1506,6 +1506,89 @@ def _read_excel_preview_payload(path: Path, sheet: str, limit: int, offset: int)
         wb.close()
 
 
+def _search_excel_preview_payload(
+    path: Path,
+    query: str,
+    *,
+    sheet: str = "",
+    match_case: bool = False,
+    entire_cell: bool = False,
+    max_results: int = 500,
+) -> dict[str, Any]:
+    """Search displayed cell values in a preview workbook.
+
+    Formula cells are evaluated with the same lightweight formula engine used by
+    the preview so matches align with what the user sees in the table.
+    """
+    from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter
+
+    query = str(query or "")
+    if not query:
+        raise ValueError("请输入查找内容")
+    max_results = max(1, min(int(max_results), 1000))
+    wb = load_workbook(path, read_only=True, data_only=False)
+    try:
+        sheet_names = list(wb.sheetnames)
+        target_sheets = sheet_names if not sheet else ([sheet] if sheet in sheet_names else [])
+        needle = query if match_case else query.lower()
+        matches: list[dict[str, Any]] = []
+        truncated = False
+        formula_cache: dict[tuple[Any, ...], list[Any]] = {}
+        for sheet_name in target_sheets:
+            if not sheet_name or sheet_name not in wb.sheetnames:
+                continue
+            ws = wb[sheet_name]
+            max_row = max(0, int(ws.max_row or 0))
+            max_col = max(0, int(ws.max_column or 0))
+            if not max_row or not max_col:
+                continue
+            for row_number, row in enumerate(
+                ws.iter_rows(min_row=1, max_row=max_row, values_only=True),
+                start=1,
+            ):
+                for column_number, raw_value in enumerate(row[:max_col], start=1):
+                    value = raw_value
+                    if isinstance(value, str) and value.startswith("="):
+                        value = _evaluate_excel_formula(wb, ws, value, formula_cache)
+                    if value is None:
+                        continue
+                    text = str(value)
+                    haystack = text if match_case else text.lower()
+                    is_match = haystack == needle if entire_cell else needle in haystack
+                    if not is_match:
+                        continue
+                    matches.append(
+                        {
+                            "sheet": sheet_name,
+                            "row": row_number,
+                            "data_index": row_number - 2 if row_number > 1 else -1,
+                            "column": column_number,
+                            "column_letter": get_column_letter(column_number),
+                            "value": _excel_cell_json(value),
+                        }
+                    )
+                    if len(matches) >= max_results:
+                        truncated = True
+                        break
+                if truncated:
+                    break
+            if truncated:
+                break
+        return {
+            "query": query,
+            "sheet": sheet,
+            "sheets": sheet_names,
+            "match_case": match_case,
+            "entire_cell": entire_cell,
+            "total_matches": len(matches),
+            "truncated": truncated,
+            "matches": matches,
+        }
+    finally:
+        wb.close()
+
+
 def _expired_preview_files(retention_days: int) -> list[dict[str, Any]]:
     if retention_days <= 0:
         return []
@@ -4617,6 +4700,35 @@ def api_excel_preview_files():
         })
     except Exception as exc:  # noqa: BLE001
         return jsonify({"success": False, "message": _user_facing_error(exc)}), 400
+
+
+@app.get("/api/excel-preview/search")
+def api_excel_preview_search():
+    """在当前 Sheet 或整个工作簿中查找内容，返回可定位到具体行的匹配项。"""
+    raw_file = request.args.get("file") or request.args.get("id")
+    try:
+        path = _resolve_preview_excel(raw_file)
+        query = str(request.args.get("q") or request.args.get("query") or "").strip()
+        if not query:
+            return jsonify({"success": False, "message": "请输入查找内容"}), 400
+        sheet = str(request.args.get("sheet") or "").strip()
+        match_case = request.args.get("match_case") in ("1", "true", "True", "yes")
+        entire_cell = request.args.get("entire_cell") in ("1", "true", "True", "yes")
+        max_results = int(request.args.get("limit") or 500)
+        payload = _search_excel_preview_payload(
+            path,
+            query,
+            sheet=sheet,
+            match_case=match_case,
+            entire_cell=entire_cell,
+            max_results=max_results,
+        )
+    except (ValueError, TypeError, FileNotFoundError) as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "message": f"无法搜索该 Excel：{_user_facing_error(exc)}"}), 400
+    payload.update({"filename": path.name, "id": str(path.relative_to(_preview_excel_root())).replace("\\", "/")})
+    return jsonify({"success": True, "data": payload})
 
 
 @app.get("/api/excel-preview/content")

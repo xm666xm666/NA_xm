@@ -125,6 +125,45 @@
       opacity: 0.6;
       filter: none;
     }
+    .preview-find {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem 0.7rem;
+      align-items: end;
+      padding: 0.8rem 0.85rem;
+      margin-top: 0.75rem;
+      border: 1px solid var(--na-border);
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--na-ui-surface, var(--na-panel-solid)) 76%, transparent);
+    }
+    .preview-find .na-field { margin: 0; }
+    .preview-find-query { flex: 1 1 220px; min-width: 200px; }
+    .preview-find-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.8rem;
+      align-items: center;
+      min-height: 40px;
+    }
+    .preview-find-option {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.74rem;
+      color: var(--na-text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .preview-find-option input {
+      width: auto;
+      accent-color: var(--na-accent);
+    }
+    .preview-find-status {
+      flex-basis: 100%;
+      min-height: 1rem;
+      font-size: 0.74rem;
+      color: var(--na-text-muted);
+    }
     .preview-status {
       min-height: 1.2rem;
       font-size: 0.78rem;
@@ -200,6 +239,20 @@
     }
     .preview-table tbody tr:hover td { background: var(--na-ui-row-hover, var(--na-accent-soft)); }
     .preview-table tbody tr:last-child td { border-bottom: 0; }
+    .preview-table tr.preview-row-hit {
+      scroll-margin-top: 46px;
+    }
+    .preview-table tr.preview-row-hit td,
+    .preview-table tr.preview-row-hit th {
+      background: color-mix(in srgb, var(--na-accent) 26%, var(--na-ui-surface, var(--na-panel-solid))) !important;
+      color: var(--na-text);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--na-accent) 68%, transparent);
+    }
+    .preview-table tr.preview-row-hit td.row-number {
+      background: color-mix(in srgb, var(--na-accent) 36%, var(--na-ui-surface, var(--na-panel-solid))) !important;
+      color: var(--na-text);
+      font-weight: 800;
+    }
     .preview-pager {
       display: flex;
       flex-wrap: wrap;
@@ -360,6 +413,34 @@
             <span class="preview-status" id="previewStatus">尚未选择 Excel 文件。</span>
           </div>
 
+          <div class="preview-find" id="previewFind">
+            <label class="na-field preview-find-query">
+              <span class="na-field-label">查找内容</span>
+              <input id="contentSearch" type="search" placeholder="输入内容后按 Enter 查找" autocomplete="off" />
+            </label>
+            <label class="na-field">
+              <span class="na-field-label">查找范围</span>
+              <select id="searchScope">
+                <option value="sheet">当前 Sheet</option>
+                <option value="workbook">整个工作簿</option>
+              </select>
+            </label>
+            <div class="preview-find-options">
+              <label class="preview-find-option">
+                <input id="searchMatchCase" type="checkbox" />
+                <span>区分大小写</span>
+              </label>
+              <label class="preview-find-option">
+                <input id="searchEntireCell" type="checkbox" />
+                <span>单元格匹配</span>
+              </label>
+            </div>
+            <button type="button" class="na-btn na-btn-ghost" id="btnSearchPrev" disabled>上一个</button>
+            <button type="button" class="na-btn na-btn-primary" id="btnSearchNext" disabled>下一个</button>
+            <button type="button" class="na-btn na-btn-ghost" id="btnSearchClear" disabled>清除</button>
+            <span class="preview-find-status" id="searchStatus"></span>
+          </div>
+
           <div class="preview-table-wrap" id="tableWrap">
             <div class="na-empty" id="previewEmpty">
               <div class="na-empty-title">选择左侧文件开始预览</div>
@@ -393,6 +474,19 @@
         limit: 100,
         sheet: "",
         policy: {},
+        pendingHighlight: null,
+        search: {
+          key: "",
+          query: "",
+          scope: "sheet",
+          matchCase: false,
+          entireCell: false,
+          matches: [],
+          index: -1,
+          total: 0,
+          truncated: false,
+          loading: false,
+        },
       };
 
       function readJson(resp) {
@@ -422,6 +516,179 @@
         if (!button) return;
         button.disabled = loading;
         button.classList.toggle("loading", loading);
+      }
+
+      function updateSearchButtons() {
+        const loading = Boolean(state.search.loading);
+        const disabled = loading || !state.selectedId;
+        $("btnSearchPrev").disabled = disabled;
+        $("btnSearchNext").disabled = disabled;
+        $("btnSearchClear").disabled = disabled || (!state.search.query && !state.search.matches.length);
+      }
+
+      function clearSearchHighlight() {
+        $("previewTable").querySelectorAll("tr.preview-row-hit").forEach((row) => {
+          row.classList.remove("preview-row-hit");
+        });
+        state.pendingHighlight = null;
+      }
+
+      function readSearchOptions() {
+        state.search.query = $("contentSearch").value.trim();
+        state.search.scope = $("searchScope").value;
+        state.search.matchCase = $("searchMatchCase").checked;
+        state.search.entireCell = $("searchEntireCell").checked;
+      }
+
+      function currentSearchKey() {
+        return [
+          state.selectedId,
+          state.search.query,
+          state.search.scope,
+          state.search.matchCase ? "1" : "0",
+          state.search.entireCell ? "1" : "0",
+          state.search.scope === "sheet" ? (state.sheet || "") : "workbook",
+        ].join("\u0000");
+      }
+
+      function updateSearchStatus() {
+        const search = state.search;
+        if (!search.query) {
+          $("searchStatus").textContent = "";
+          return;
+        }
+        const total = search.matches.length;
+        if (!total) {
+          $("searchStatus").textContent = "未找到匹配项";
+          return;
+        }
+        const index = Math.max(0, Math.min(search.index, total - 1));
+        const match = search.matches[index];
+        const rowText = match.data_index < 0 ? "表头" : `第 ${match.row} 行`;
+        const truncated = search.truncated ? " · 结果已截断" : "";
+        $("searchStatus").textContent = `${index + 1} / ${total} · ${match.sheet} · ${rowText} · ${match.column_letter}${match.column}${truncated}`;
+      }
+
+      function highlightSearchRow(match) {
+        if (!match) return;
+        const table = $("previewTable");
+        clearSearchHighlight();
+        let rowElement = null;
+        if (match.data_index < 0) {
+          rowElement = table.tHead?.rows[0] || null;
+        } else {
+          const rowIndex = match.data_index - state.offset;
+          rowElement = table.tBodies?.[0]?.rows[rowIndex] || null;
+        }
+        if (rowElement) {
+          rowElement.classList.add("preview-row-hit");
+          rowElement.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+        updateSearchStatus();
+      }
+
+      function goToSearchMatch(match) {
+        if (!match) return;
+        const targetOffset = match.data_index < 0 ? 0 : Math.floor(match.data_index / state.limit) * state.limit;
+        state.pendingHighlight = match;
+        if (state.sheet !== match.sheet || state.offset !== targetOffset) {
+          state.sheet = match.sheet;
+          state.offset = targetOffset;
+          loadPreview();
+        } else {
+          highlightSearchRow(match);
+        }
+      }
+
+      async function ensureSearchResults() {
+        readSearchOptions();
+        const query = state.search.query;
+        if (!query) {
+          state.search.key = "";
+          state.search.matches = [];
+          state.search.index = -1;
+          state.search.total = 0;
+          state.search.truncated = false;
+          clearSearchHighlight();
+          updateSearchStatus();
+          updateSearchButtons();
+          return [];
+        }
+        const key = currentSearchKey();
+        if (state.search.key === key) return state.search.matches;
+
+        const params = new URLSearchParams({
+          file: state.selectedId,
+          q: query,
+          match_case: state.search.matchCase ? "1" : "0",
+          entire_cell: state.search.entireCell ? "1" : "0",
+          limit: "500",
+        });
+        if (state.search.scope === "sheet") params.set("sheet", state.sheet || "");
+
+        state.search.loading = true;
+        updateSearchButtons();
+        $("searchStatus").textContent = "正在查找…";
+        try {
+          const resp = await fetch(`/api/excel-preview/search?${params}`);
+          const payload = await readJson(resp);
+          const data = payload.data || {};
+          state.search.key = key;
+          state.search.matches = Array.isArray(data.matches) ? data.matches : [];
+          state.search.index = -1;
+          state.search.total = Number(data.total_matches) || state.search.matches.length;
+          state.search.truncated = Boolean(data.truncated);
+          if (!state.search.matches.length) clearSearchHighlight();
+          return state.search.matches;
+        } catch (err) {
+          state.search.key = "";
+          state.search.matches = [];
+          state.search.index = -1;
+          state.search.total = 0;
+          state.search.truncated = false;
+          clearSearchHighlight();
+          $("searchStatus").textContent = String(err.message || err);
+          NAUi.toast(String(err.message || err), "err");
+          return [];
+        } finally {
+          state.search.loading = false;
+          updateSearchButtons();
+        }
+      }
+
+      async function moveSearch(direction) {
+        if (!state.selectedId) return;
+        const matches = await ensureSearchResults();
+        const total = matches.length;
+        if (!total) {
+          state.search.index = -1;
+          updateSearchStatus();
+          return;
+        }
+        let index = state.search.index;
+        if (index < 0 || index >= total) {
+          index = direction === "prev" ? total - 1 : 0;
+        } else {
+          index = direction === "prev"
+            ? (index - 1 + total) % total
+            : (index + 1) % total;
+        }
+        state.search.index = index;
+        goToSearchMatch(matches[index]);
+      }
+
+      function clearSearch() {
+        state.search.key = "";
+        state.search.query = "";
+        state.search.matches = [];
+        state.search.index = -1;
+        state.search.total = 0;
+        state.search.truncated = false;
+        state.pendingHighlight = null;
+        $("contentSearch").value = "";
+        clearSearchHighlight();
+        $("searchStatus").textContent = "";
+        updateSearchButtons();
       }
 
       function renderFileList() {
@@ -499,6 +766,8 @@
         const select = $("sheetSelect");
         select.replaceChildren(new Option("请选择文件", ""));
         select.disabled = true;
+        clearSearchHighlight();
+        updateSearchButtons();
       }
 
       function selectFile(item) {
@@ -507,15 +776,24 @@
         state.sheet = "";
         state.offset = 0;
         state.preview = null;
+        state.pendingHighlight = null;
+        state.search.key = "";
+        state.search.matches = [];
+        state.search.index = -1;
+        state.search.total = 0;
+        state.search.truncated = false;
+        $("searchStatus").textContent = "";
         renderFileList();
         $("previewStatus").textContent = `正在读取 ${item.filename}…`;
         $("btnDownload").disabled = false;
         $("btnDestroy").disabled = false;
+        updateSearchButtons();
         loadPreview();
       }
 
       async function loadPreview() {
         if (!state.selectedId) return;
+        if (!state.pendingHighlight) clearSearchHighlight();
         const params = new URLSearchParams({
           file: state.selectedId,
           sheet: state.sheet || "",
@@ -530,6 +808,7 @@
         } catch (err) {
           $("previewStatus").textContent = String(err.message || err);
           NAUi.toast(String(err.message || err), "err");
+          clearSearchHighlight();
           renderEmpty("无法预览该文件");
         }
       }
@@ -580,6 +859,14 @@
           tbody.append(tr);
         });
         table.append(tbody);
+
+        const pendingHighlight = state.pendingHighlight;
+        if (pendingHighlight) {
+          state.pendingHighlight = null;
+          highlightSearchRow(pendingHighlight);
+        } else {
+          clearSearchHighlight();
+        }
 
         const totalRows = Number(preview.total_rows) || 0;
         const start = totalRows ? state.offset + 1 : 0;
@@ -708,14 +995,46 @@
       $("btnDestroy").addEventListener("click", destroySelected);
       $("btnSavePolicy").addEventListener("click", savePolicy);
       $("btnCleanup").addEventListener("click", cleanup);
+      $("btnSearchPrev").addEventListener("click", () => moveSearch("prev"));
+      $("btnSearchNext").addEventListener("click", () => moveSearch("next"));
+      $("btnSearchClear").addEventListener("click", clearSearch);
+      $("contentSearch").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          moveSearch(event.shiftKey ? "prev" : "next");
+        }
+      });
+      $("contentSearch").addEventListener("input", () => {
+        state.search.query = $("contentSearch").value.trim();
+        if (!state.search.query && !state.search.matches.length) clearSearchHighlight();
+        updateSearchButtons();
+      });
+      ["searchScope", "searchMatchCase", "searchEntireCell"].forEach((id) => {
+        $(id).addEventListener("change", () => {
+          state.search.key = "";
+          state.search.matches = [];
+          state.search.index = -1;
+          state.search.total = 0;
+          state.search.truncated = false;
+          clearSearchHighlight();
+          $("searchStatus").textContent = "";
+        });
+      });
       $("sheetSelect").addEventListener("change", () => {
         state.sheet = $("sheetSelect").value;
         state.offset = 0;
+        state.search.key = "";
+        state.search.matches = [];
+        state.search.index = -1;
+        state.search.total = 0;
+        state.search.truncated = false;
+        clearSearchHighlight();
+        $("searchStatus").textContent = "";
         loadPreview();
       });
-      $("btnFirst").addEventListener("click", () => { state.offset = 0; loadPreview(); });
-      $("btnPrev").addEventListener("click", () => { state.offset = Math.max(0, state.offset - state.limit); loadPreview(); });
-      $("btnNext").addEventListener("click", () => { state.offset += state.limit; loadPreview(); });
+      $("btnFirst").addEventListener("click", () => { state.offset = 0; clearSearchHighlight(); loadPreview(); });
+      $("btnPrev").addEventListener("click", () => { state.offset = Math.max(0, state.offset - state.limit); clearSearchHighlight(); loadPreview(); });
+      $("btnNext").addEventListener("click", () => { state.offset += state.limit; clearSearchHighlight(); loadPreview(); });
 
       renderEmpty();
       loadPolicy().then(loadFiles);

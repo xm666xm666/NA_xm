@@ -90,6 +90,38 @@ def test_excel_preview_content_evaluates_sum_formula(tmp_path, monkeypatch):
     assert payload["rows"][2] == ["合计", 3]
 
 
+def test_excel_preview_search_finds_formula_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(1))
+
+    path = app_module._ensure_user_excel_dir(1) / "search.xlsx"
+    _write_workbook(path, [["名称", "费用"], ["A", 1], ["B", 2], ["合计", "=SUM(B2:B3)"]])
+    resolved = app_module._resolve_preview_excel("excel/search.xlsx")
+
+    payload = app_module._search_excel_preview_payload(resolved, "3")
+
+    assert payload["total_matches"] == 1
+    assert payload["matches"][0]["sheet"] == "数据"
+    assert payload["matches"][0]["row"] == 4
+    assert payload["matches"][0]["value"] == 3
+
+
+def test_excel_preview_search_endpoint_returns_matches(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(1))
+
+    path = app_module._ensure_user_excel_dir(1) / "search-endpoint.xlsx"
+    _write_workbook(path, [["名称"], ["Alpha"], ["alphabet"], ["Beta"]])
+
+    with app_module.app.test_request_context(
+        "/api/excel-preview/search?file=excel/search-endpoint.xlsx&q=alpha&entire_cell=1"
+    ):
+        response = app_module.api_excel_preview_search()
+
+    assert response.status_code == 200
+    assert response.get_json()["data"]["total_matches"] == 1
+
+
 def test_excel_preview_delete_endpoint_removes_file(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
     monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(1))
