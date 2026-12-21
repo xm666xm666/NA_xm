@@ -15,8 +15,8 @@
   <style>
     .preview-layout {
       display: grid;
-      grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
-      gap: 1rem;
+      grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+      gap: 1.1rem;
       align-items: start;
     }
     .preview-side {
@@ -26,16 +26,20 @@
       gap: 0.75rem;
     }
     .preview-side .na-panel {
-      padding: 0.85rem;
+      padding: 0.95rem;
+    }
+    .preview-main .na-panel {
+      padding: 1rem 1.1rem;
     }
     .preview-search input {
       width: 100%;
       box-sizing: border-box;
     }
     .preview-files {
+      counter-reset: preview-file;
       display: grid;
       gap: 0.45rem;
-      max-height: 62vh;
+      max-height: 68vh;
       overflow: auto;
       overscroll-behavior: contain;
       padding-right: 2px;
@@ -44,7 +48,10 @@
       width: 100%;
       text-align: left;
       display: grid;
-      gap: 0.18rem;
+      grid-template-columns: 2.2rem minmax(0, 1fr);
+      column-gap: 0.6rem;
+      row-gap: 0.12rem;
+      align-items: center;
       padding: 0.55rem 0.6rem;
       border: 1px solid var(--na-border);
       border-radius: 10px;
@@ -54,12 +61,31 @@
       font-family: inherit;
       transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
     }
+    .preview-file::before {
+      counter-increment: preview-file;
+      content: counter(preview-file, decimal-leading-zero);
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      display: grid;
+      place-items: center;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 8px;
+      background: var(--na-ui-table-head, var(--na-accent-soft));
+      color: var(--na-text-muted);
+      font-family: var(--na-font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      line-height: 1;
+    }
     .preview-file:hover { border-color: var(--na-accent); transform: translateY(-1px); }
     .preview-file.active {
       border-color: color-mix(in srgb, var(--na-accent) 65%, transparent);
       background: color-mix(in srgb, var(--na-accent) 13%, transparent);
     }
     .preview-file-name {
+      grid-column: 2;
+      grid-row: 1;
       font-size: 0.8rem;
       font-weight: 650;
       overflow: hidden;
@@ -67,6 +93,8 @@
       white-space: nowrap;
     }
     .preview-file-meta {
+      grid-column: 2;
+      grid-row: 2;
       display: flex;
       flex-wrap: wrap;
       gap: 0.35rem 0.6rem;
@@ -92,7 +120,8 @@
     }
     .preview-table-wrap {
       width: 100%;
-      max-height: 66vh;
+      min-height: 380px;
+      max-height: clamp(440px, calc(100vh - 235px), 920px);
       overflow: auto;
       border: 1px solid var(--na-ui-border, var(--na-border));
       border-radius: 12px;
@@ -104,16 +133,16 @@
       min-width: 100%;
       border-collapse: separate;
       border-spacing: 0;
-      font-size: 0.74rem;
+      font-size: 0.76rem;
     }
     .preview-table th,
     .preview-table td {
       border-right: 1px solid var(--na-border);
       border-bottom: 1px solid var(--na-border);
-      padding: 6px 8px;
+      padding: 7px 9px;
       text-align: left;
       vertical-align: top;
-      max-width: 320px;
+      max-width: 380px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -126,6 +155,33 @@
       color: var(--na-text-muted);
       font-weight: 650;
       letter-spacing: 0.04em;
+    }
+    .preview-table .row-number {
+      position: sticky;
+      left: 0;
+      width: 58px;
+      min-width: 58px;
+      max-width: 58px;
+      text-align: center;
+      vertical-align: middle;
+      white-space: nowrap;
+      color: var(--na-text-muted);
+      font-family: var(--na-font-mono);
+      background: var(--na-ui-surface, var(--na-panel-solid));
+    }
+    .preview-table th.row-number {
+      top: 0;
+      z-index: 4;
+      background: var(--na-ui-table-head, var(--na-accent-soft));
+    }
+    .preview-table td.row-number {
+      z-index: 1;
+    }
+    .preview-table tbody tr:nth-child(even) td.row-number {
+      background: color-mix(in srgb, var(--na-text-muted) 6%, var(--na-ui-surface, var(--na-panel-solid)));
+    }
+    .preview-table tbody tr:hover td.row-number {
+      background: color-mix(in srgb, var(--na-ui-row-hover, var(--na-accent-soft)) 78%, var(--na-ui-surface, var(--na-panel-solid)));
     }
     .preview-table tbody tr:nth-child(even) td {
       background: var(--na-ui-row-hover, color-mix(in srgb, var(--na-text-muted) 7%, transparent));
@@ -484,6 +540,10 @@
         table.hidden = false;
         const thead = document.createElement("thead");
         const headerRow = document.createElement("tr");
+        const numberHead = document.createElement("th");
+        numberHead.className = "row-number";
+        numberHead.textContent = "行号";
+        headerRow.append(numberHead);
         (preview.headers || []).forEach((cell) => {
           const th = document.createElement("th");
           th.textContent = cell ?? "";
@@ -492,8 +552,13 @@
         thead.append(headerRow);
         table.append(thead);
         const tbody = document.createElement("tbody");
-        (preview.rows || []).forEach((row) => {
+        (preview.rows || []).forEach((row, rowIndex) => {
           const tr = document.createElement("tr");
+          const numberCell = document.createElement("td");
+          numberCell.className = "row-number";
+          numberCell.textContent = state.offset + rowIndex + 1;
+          numberCell.title = `第 ${state.offset + rowIndex + 1} 行`;
+          tr.append(numberCell);
           (preview.headers || []).forEach((_, index) => {
             const td = document.createElement("td");
             td.textContent = row[index] ?? "";
