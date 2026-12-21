@@ -662,6 +662,8 @@ class IdentityManager:
             return FEATURE_UPSTREAM_CREATE
         if path.startswith("/api/overview/"):
             return FEATURE_OVERVIEW
+        if path.startswith("/api/excel-preview/"):
+            return FEATURE_OVERVIEW
         if path.startswith("/api/agent/") or path == "/api/agent/run":
             return FEATURE_AGENT
         if path in {"/api/extract", "/api/extract-token", "/api/llm-presets"}:

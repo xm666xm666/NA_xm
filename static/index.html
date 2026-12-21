@@ -270,6 +270,7 @@
       <button type="button" role="tab" id="tabUpstream" aria-selected="false" aria-controls="viewUpstream" data-view="upstream" data-permission="upstream">上游信息</button>
       <button type="button" role="tab" id="tabBill" aria-selected="false" aria-controls="viewBill" data-view="bill" data-permission="upstream_bill">上游账单</button>
       <button type="button" role="tab" id="tabOverview" aria-selected="false" aria-controls="viewOverview" data-view="overview" data-permission="overview">一表总览</button>
+      <button type="button" role="tab" id="tabExcelPreview" aria-selected="false" aria-controls="viewExcelPreview" data-view="excel_preview" data-permission="overview">表格预览</button>
       <button type="button" role="tab" id="tabPipeline" aria-selected="false" aria-controls="viewPipeline" data-view="pipeline" data-permission="agent">智能体</button>
     </div>
     <span class="spacer"></span>
@@ -531,6 +532,10 @@
         <iframe id="overviewFrame" class="na-iframe" title="一表总览" data-src="/static/overview_ui.html?embed=1&v=download-cancel-3"></iframe>
   </div>
 
+  <div id="viewExcelPreview" class="na-view" role="tabpanel" aria-labelledby="tabExcelPreview" hidden>
+        <iframe id="excelPreviewFrame" class="na-iframe" title="表格预览" data-src="/static/excel_preview_ui.html?embed=1&v=preview-1"></iframe>
+  </div>
+
   <div id="viewPipeline" class="na-view" role="tabpanel" aria-labelledby="tabPipeline" hidden>
         <iframe id="pipelineFrame" class="na-iframe" title="全流程智能体" data-src="/static/agent_ui.html?embed=1&v=download-cancel-3"></iframe>
   </div>
@@ -768,6 +773,7 @@
       upstream_create: "upstream-create",
       bill: "bill",
       overview: "hygiene",
+      excel_preview: "preview",
       pipeline: "pipeline",
     };
     const HASH_VIEW = {
@@ -784,6 +790,7 @@
       bill: "bill",
       hygiene: "overview",
       overview: "overview",
+      preview: "excel_preview",
       pipeline: "pipeline",
     };
     let hashLock = false;
@@ -881,6 +888,7 @@
       upstream_create: "upstreamCreateFrame",
       bill: "billFrame",
       overview: "overviewFrame",
+      excel_preview: "excelPreviewFrame",
       pipeline: "pipelineFrame",
     };
 
@@ -926,6 +934,7 @@
         upstream_create: $("viewUpstreamCreate"),
         bill: $("viewBill"),
         overview: $("viewOverview"),
+        excel_preview: $("viewExcelPreview"),
         pipeline: $("viewPipeline"),
       };
       if (!views[name] || !viewIsPermitted(name)) name = firstPermittedView();

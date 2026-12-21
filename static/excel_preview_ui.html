@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="na-brand-bridge">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>表格预览 · NA 自动配置</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/na-theme.css?v=art-1" />
+  <link rel="stylesheet" href="/static/na-components.css?v=art-1" />
+  <script src="/static/na-theme.js"></script>
+  <script src="/static/na-ui.js?v=download-cancel-3"></script>
+  <script src="/static/auth-shell.js?v=web-5"></script>
+  <script>NATheme.init({ bindToggles: false }); NAUi.initReducedMotion();</script>
+  <script>if (new URLSearchParams(location.search).get("embed") === "1") document.documentElement.classList.add("na-embed");</script>
+  <style>
+    .preview-layout {
+      display: grid;
+      grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+      gap: 1rem;
+      align-items: start;
+    }
+    .preview-side {
+      position: sticky;
+      top: 0.8rem;
+      display: grid;
+      gap: 0.75rem;
+    }
+    .preview-side .na-panel {
+      padding: 0.85rem;
+    }
+    .preview-search input {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .preview-files {
+      display: grid;
+      gap: 0.45rem;
+      max-height: 62vh;
+      overflow: auto;
+      overscroll-behavior: contain;
+      padding-right: 2px;
+    }
+    .preview-file {
+      width: 100%;
+      text-align: left;
+      display: grid;
+      gap: 0.18rem;
+      padding: 0.55rem 0.6rem;
+      border: 1px solid var(--na-border);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--na-text);
+      cursor: pointer;
+      font-family: inherit;
+      transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+    }
+    .preview-file:hover { border-color: var(--na-accent); transform: translateY(-1px); }
+    .preview-file.active {
+      border-color: color-mix(in srgb, var(--na-accent) 65%, transparent);
+      background: color-mix(in srgb, var(--na-accent) 13%, transparent);
+    }
+    .preview-file-name {
+      font-size: 0.8rem;
+      font-weight: 650;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .preview-file-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.6rem;
+      font-size: 0.68rem;
+      color: var(--na-text-muted);
+    }
+    .preview-main {
+      min-width: 0;
+      display: grid;
+      gap: 0.85rem;
+    }
+    .preview-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+    }
+    .preview-toolbar .spacer { flex: 1 1 auto; }
+    .preview-status {
+      min-height: 1.2rem;
+      font-size: 0.78rem;
+      color: var(--na-text-muted);
+    }
+    .preview-table-wrap {
+      width: 100%;
+      max-height: 66vh;
+      overflow: auto;
+      border: 1px solid var(--na-border);
+      border-radius: 12px;
+      background: var(--na-panel-2, rgba(15, 23, 42, 0.38));
+    }
+    .preview-table {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.74rem;
+    }
+    .preview-table th,
+    .preview-table td {
+      border-right: 1px solid var(--na-border);
+      border-bottom: 1px solid var(--na-border);
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+      max-width: 320px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .preview-table th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: color-mix(in srgb, var(--na-accent) 26%, var(--na-panel-solid, #0f172a));
+      color: var(--na-text);
+      font-weight: 700;
+    }
+    .preview-table tr:nth-child(even) td { background: color-mix(in srgb, var(--na-text-muted) 7%, transparent); }
+    .preview-pager {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      align-items: center;
+      font-size: 0.76rem;
+      color: var(--na-text-muted);
+    }
+    .policy-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.7rem;
+      align-items: end;
+    }
+    .policy-grid label { display: grid; gap: 0.35rem; font-size: 0.78rem; }
+    .policy-check {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      min-height: 34px;
+      font-size: 0.8rem;
+    }
+    .na-empty { padding: 2.2rem 1rem; text-align: center; }
+    @media (max-width: 880px) {
+      .preview-layout { grid-template-columns: 1fr; }
+      .preview-side { position: static; }
+      .preview-files { max-height: 38vh; }
+    }
+  </style>
+  <link rel="stylesheet" href="/static/na-ui-refresh.css?v=ui-refresh-1" />
+</head>
+<body class="na-app">
+  <div class="na-bg" aria-hidden="true">
+    <div class="na-bg-grid"></div>
+    <div class="na-bg-orb na-bg-orb-1"></div>
+    <div class="na-bg-orb na-bg-orb-2"></div>
+    <div class="na-bg-noise"></div>
+  </div>
+
+  <div class="na-wrap">
+    <div id="userBanner" class="na-banner" role="status"></div>
+    <header class="na-hero na-animate-in">
+      <h1>表格<em>预览</em></h1>
+      <p class="na-subtitle">
+        <span class="na-badge"><span class="na-badge-dot"></span>当前用户 Excel</span>
+        无需打开表格即可切换并预览当前用户目录下的 Excel 内容。支持分页预览、下载、单独销毁，以及按保存天数自动或手动清理过期文件。
+      </p>
+    </header>
+
+    <div class="preview-layout">
+      <aside class="preview-side">
+        <section class="na-panel">
+          <div class="preview-search">
+            <label class="na-field">
+              <span class="na-field-label">筛选文件</span>
+              <input id="fileSearch" type="search" placeholder="输入文件名或路径" autocomplete="off" />
+            </label>
+          </div>
+          <div class="na-toolbar" style="margin-top:0.65rem">
+            <button type="button" class="na-btn na-btn-secondary" id="btnRefreshFiles">刷新列表</button>
+          </div>
+          <div class="preview-files" id="fileList" aria-live="polite"></div>
+        </section>
+
+        <section class="na-panel">
+          <h2 class="na-panel-title">清理策略</h2>
+          <div class="policy-grid">
+            <label>
+              <span>保留天数</span>
+              <input id="policyDays" type="number" min="0" step="1" value="30" />
+            </label>
+            <label class="policy-check"><input id="policyEnabled" type="checkbox" /> 启用策略</label>
+            <label class="policy-check"><input id="policyAuto" type="checkbox" /> 自动清理</label>
+          </div>
+          <p class="na-hint" id="policyHint">尚未保存策略。</p>
+          <div class="na-toolbar" style="margin-top:0.7rem">
+            <button type="button" class="na-btn na-btn-primary" id="btnSavePolicy">保存策略</button>
+            <button type="button" class="na-btn na-btn-secondary" id="btnCleanup">立即清理过期</button>
+          </div>
+        </section>
+      </aside>
+
+      <main class="preview-main">
+        <section class="na-panel">
+          <div class="preview-toolbar">
+            <label class="na-field">
+              <span class="na-field-label">Sheet</span>
+              <select id="sheetSelect" disabled><option value="">请选择文件</option></select>
+            </label>
+            <button type="button" class="na-btn na-btn-secondary" id="btnDownload" disabled>下载</button>
+            <button type="button" class="na-btn na-btn-danger" id="btnDestroy" disabled>销毁</button>
+            <span class="spacer"></span>
+            <span class="preview-status" id="previewStatus">尚未选择 Excel 文件。</span>
+          </div>
+
+          <div class="preview-table-wrap" id="tableWrap">
+            <div class="na-empty" id="previewEmpty">
+              <div class="na-empty-title">选择左侧文件开始预览</div>
+              <div class="na-empty-desc">预览只读取表格内容，不会修改原文件。</div>
+            </div>
+            <table class="preview-table" id="previewTable" hidden></table>
+          </div>
+
+          <div class="preview-pager" id="pager" hidden>
+            <button type="button" class="na-btn na-btn-ghost" id="btnFirst">首页</button>
+            <button type="button" class="na-btn na-btn-ghost" id="btnPrev">上一页</button>
+            <span id="pageInfo">0 / 0</span>
+            <button type="button" class="na-btn na-btn-ghost" id="btnNext">下一页</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const state = {
+        files: [],
+        filtered: [],
+        selectedId: "",
+        selectedFilename: "",
+        preview: null,
+        offset: 0,
+        limit: 100,
+        sheet: "",
+        policy: {},
+      };
+
+      function readJson(resp) {
+        return resp.json().then((payload) => {
+          if (!resp.ok || payload.success === false) throw new Error(payload.message || `HTTP ${resp.status}`);
+          return payload;
+        }).catch((err) => {
+          if (err instanceof SyntaxError) throw new Error("服务返回了无法解析的数据");
+          throw err;
+        });
+      }
+
+      function formatSize(bytes) {
+        const value = Number(bytes) || 0;
+        if (value < 1024) return `${value} B`;
+        if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+        return `${(value / 1024 / 1024).toFixed(1)} MB`;
+      }
+
+      function formatTime(text) {
+        if (!text) return "";
+        const value = String(text).trim();
+        return value.replace("T", " ").slice(0, 19);
+      }
+
+      function setLoading(button, loading) {
+        if (!button) return;
+        button.disabled = loading;
+        button.classList.toggle("loading", loading);
+      }
+
+      function renderFileList() {
+        const box = $("fileList");
+        box.replaceChildren();
+        const term = $("fileSearch").value.trim().toLowerCase();
+        state.filtered = state.files.filter((item) => {
+          if (!term) return true;
+          return `${item.filename} ${item.path}`.toLowerCase().includes(term);
+        });
+        if (!state.filtered.length) {
+          const empty = document.createElement("div");
+          empty.className = "na-empty";
+          empty.innerHTML = '<div class="na-empty-title">暂无 Excel</div><div class="na-empty-desc">生成的数据表会显示在这里。</div>';
+          box.append(empty);
+          return;
+        }
+        state.filtered.forEach((item) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "preview-file" + (item.id === state.selectedId ? " active" : "");
+          const name = document.createElement("span");
+          name.className = "preview-file-name";
+          name.textContent = item.filename;
+          name.title = item.path;
+          const meta = document.createElement("span");
+          meta.className = "preview-file-meta";
+          const size = document.createElement("span");
+          size.textContent = formatSize(item.size);
+          const mtime = document.createElement("span");
+          mtime.textContent = formatTime(item.mtime);
+          if (item.staging) {
+            const staging = document.createElement("span");
+            staging.textContent = "暂存";
+            meta.append(staging);
+          }
+          meta.append(size, mtime);
+          button.append(name, meta);
+          button.addEventListener("click", () => selectFile(item));
+          box.append(button);
+        });
+      }
+
+      async function loadFiles() {
+        const btn = $("btnRefreshFiles");
+        setLoading(btn, true);
+        try {
+          const resp = await fetch("/api/excel-preview/files");
+          const payload = await readJson(resp);
+          state.files = Array.isArray(payload.data?.items) ? payload.data.items : [];
+          const cleaned = payload.data?.auto_cleaned || [];
+          if (cleaned.length) NAUi.toast(`已按策略自动清理 ${cleaned.length} 个过期 Excel`, "ok");
+          if (!state.files.some((item) => item.id === state.selectedId)) {
+            state.selectedId = "";
+            state.selectedFilename = "";
+            state.preview = null;
+            renderEmpty();
+          }
+          renderFileList();
+        } catch (err) {
+          NAUi.toast(String(err.message || err), "err");
+        } finally {
+          setLoading(btn, false);
+        }
+      }
+
+      function renderEmpty(message) {
+        $("previewTable").hidden = true;
+        $("pager").hidden = true;
+        $("previewEmpty").hidden = false;
+        if (message) $("previewEmpty").querySelector(".na-empty-title").textContent = message;
+        $("previewStatus").textContent = message ? "" : "尚未选择 Excel 文件。";
+        $("btnDownload").disabled = true;
+        $("btnDestroy").disabled = true;
+        const select = $("sheetSelect");
+        select.replaceChildren(new Option("请选择文件", ""));
+        select.disabled = true;
+      }
+
+      function selectFile(item) {
+        state.selectedId = item.id;
+        state.selectedFilename = item.filename;
+        state.sheet = "";
+        state.offset = 0;
+        state.preview = null;
+        renderFileList();
+        $("previewStatus").textContent = `正在读取 ${item.filename}…`;
+        $("btnDownload").disabled = false;
+        $("btnDestroy").disabled = false;
+        loadPreview();
+      }
+
+      async function loadPreview() {
+        if (!state.selectedId) return;
+        const params = new URLSearchParams({
+          file: state.selectedId,
+          sheet: state.sheet || "",
+          offset: String(state.offset),
+          limit: String(state.limit),
+        });
+        try {
+          const resp = await fetch(`/api/excel-preview/content?${params}`);
+          const payload = await readJson(resp);
+          state.preview = payload.data || {};
+          renderPreview();
+        } catch (err) {
+          $("previewStatus").textContent = String(err.message || err);
+          NAUi.toast(String(err.message || err), "err");
+          renderEmpty("无法预览该文件");
+        }
+      }
+
+      function renderPreview() {
+        const preview = state.preview;
+        if (!preview) return;
+        const select = $("sheetSelect");
+        const previous = state.sheet || preview.sheet;
+        select.replaceChildren();
+        (preview.sheets || []).forEach((name) => {
+          select.append(new Option(name, name));
+        });
+        select.value = preview.sheet || "";
+        select.disabled = !preview.sheets || preview.sheets.length < 2;
+        state.sheet = preview.sheet || "";
+        $("previewEmpty").hidden = true;
+        const table = $("previewTable");
+        table.replaceChildren();
+        table.hidden = false;
+        const thead = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+        (preview.headers || []).forEach((cell) => {
+          const th = document.createElement("th");
+          th.textContent = cell ?? "";
+          headerRow.append(th);
+        });
+        thead.append(headerRow);
+        table.append(thead);
+        const tbody = document.createElement("tbody");
+        (preview.rows || []).forEach((row) => {
+          const tr = document.createElement("tr");
+          (preview.headers || []).forEach((_, index) => {
+            const td = document.createElement("td");
+            td.textContent = row[index] ?? "";
+            td.title = row[index] ?? "";
+            tr.append(td);
+          });
+          tbody.append(tr);
+        });
+        table.append(tbody);
+
+        const totalRows = Number(preview.total_rows) || 0;
+        const start = totalRows ? state.offset + 1 : 0;
+        const end = Math.min(totalRows, state.offset + state.limit);
+        $("pageInfo").textContent = totalRows ? `${start}–${end} / ${totalRows}` : "0 / 0";
+        $("pager").hidden = totalRows <= state.limit;
+        $("btnFirst").disabled = state.offset <= 0;
+        $("btnPrev").disabled = state.offset <= 0;
+        $("btnNext").disabled = state.offset + state.limit >= totalRows;
+        const columnsNote = preview.truncated_columns ? `（列过多，仅展示前 ${preview.headers.length} 列）` : "";
+        $("previewStatus").textContent = `${preview.filename} · ${preview.sheet} · ${totalRows} 行${columnsNote}`;
+      }
+
+      async function downloadSelected() {
+        if (!state.selectedId) return;
+        try {
+          await NAUi.downloadUrl(
+            `/api/excel-preview/download?file=${encodeURIComponent(state.selectedId)}`,
+            state.selectedFilename || "excel.xlsx",
+          );
+        } catch (err) {
+          if (!NAUi.isDownloadCancelled(err)) NAUi.toast(String(err.message || err), "err");
+        }
+      }
+
+      async function destroySelected() {
+        if (!state.selectedId) return;
+        const ok = window.confirm(`确认销毁 ${state.selectedFilename || state.selectedId}？此操作不可恢复。`);
+        if (!ok) return;
+        const btn = $("btnDestroy");
+        setLoading(btn, true);
+        try {
+          const resp = await fetch(`/api/excel-preview/file?file=${encodeURIComponent(state.selectedId)}`, { method: "DELETE" });
+          const payload = await readJson(resp);
+          NAUi.toast(payload.message || "已销毁", "ok");
+          state.selectedId = "";
+          state.selectedFilename = "";
+          state.preview = null;
+          await loadFiles();
+          renderEmpty();
+        } catch (err) {
+          NAUi.toast(String(err.message || err), "err");
+        } finally {
+          setLoading(btn, false);
+        }
+      }
+
+      async function loadPolicy() {
+        try {
+          const resp = await fetch("/api/excel-preview/policy");
+          const payload = await readJson(resp);
+          state.policy = payload.data || {};
+          $("policyDays").value = state.policy.retention_days ?? 30;
+          $("policyEnabled").checked = Boolean(state.policy.enabled);
+          $("policyAuto").checked = Boolean(state.policy.auto_cleanup);
+          updatePolicyHint();
+        } catch (err) {
+          NAUi.toast(String(err.message || err), "err");
+        }
+      }
+
+      function updatePolicyHint() {
+        const policy = state.policy || {};
+        const expired = Number(policy.expired_count) || 0;
+        const auto = policy.auto_cleanup ? "自动" : "手动";
+        $("policyHint").textContent = policy.enabled
+          ? `已启用：保留 ${policy.retention_days} 天，${auto}清理；当前匹配过期 ${expired} 个。`
+          : "尚未保存策略。";
+      }
+
+      async function savePolicy() {
+        const btn = $("btnSavePolicy");
+        setLoading(btn, true);
+        try {
+          const body = {
+            enabled: $("policyEnabled").checked,
+            auto_cleanup: $("policyAuto").checked,
+            retention_days: Number($("policyDays").value) || 0,
+          };
+          const resp = await fetch("/api/excel-preview/policy", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const payload = await readJson(resp);
+          state.policy = payload.data || {};
+          updatePolicyHint();
+          NAUi.toast(payload.message || "策略已保存", "ok");
+        } catch (err) {
+          NAUi.toast(String(err.message || err), "err");
+        } finally {
+          setLoading(btn, false);
+        }
+      }
+
+      async function cleanup() {
+        const days = Number($("policyDays").value) || 0;
+        if (days <= 0) {
+          NAUi.toast("请先设置大于 0 的保留天数", "warn");
+          return;
+        }
+        const ok = window.confirm(`将销毁当前用户目录下修改时间超过 ${days} 天的 Excel，确认继续？`);
+        if (!ok) return;
+        const btn = $("btnCleanup");
+        setLoading(btn, true);
+        try {
+          const resp = await fetch("/api/excel-preview/cleanup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ retention_days: days }),
+          });
+          const payload = await readJson(resp);
+          NAUi.toast(payload.message || "清理完成", "ok");
+          await loadPolicy();
+          await loadFiles();
+        } catch (err) {
+          NAUi.toast(String(err.message || err), "err");
+        } finally {
+          setLoading(btn, false);
+        }
+      }
+
+      $("btnRefreshFiles").addEventListener("click", loadFiles);
+      $("fileSearch").addEventListener("input", renderFileList);
+      $("btnDownload").addEventListener("click", downloadSelected);
+      $("btnDestroy").addEventListener("click", destroySelected);
+      $("btnSavePolicy").addEventListener("click", savePolicy);
+      $("btnCleanup").addEventListener("click", cleanup);
+      $("sheetSelect").addEventListener("change", () => {
+        state.sheet = $("sheetSelect").value;
+        state.offset = 0;
+        loadPreview();
+      });
+      $("btnFirst").addEventListener("click", () => { state.offset = 0; loadPreview(); });
+      $("btnPrev").addEventListener("click", () => { state.offset = Math.max(0, state.offset - state.limit); loadPreview(); });
+      $("btnNext").addEventListener("click", () => { state.offset += state.limit; loadPreview(); });
+
+      renderEmpty();
+      loadPolicy().then(loadFiles);
+    })();
+  </script>
+</body>
+</html>

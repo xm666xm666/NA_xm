@@ -646,6 +646,7 @@ def static_files(filename: str):
         "agent_ui.html": FEATURE_AGENT,
         "upstream_ui.html": FEATURE_UPSTREAM,
         "overview_ui.html": FEATURE_OVERVIEW,
+        "excel_preview_ui.html": FEATURE_OVERVIEW,
         "bill_ui.html": FEATURE_UPSTREAM_BILL,
         "platform-dashboard/platform-dashboard.html": FEATURE_PLATFORM,
         "platform-users/platform-users.html": FEATURE_PLATFORM,
@@ -675,6 +676,8 @@ def static_files(filename: str):
         return send_from_directory(STATIC_DIR, "upstream_ui.html")
     if filename == "overview_ui.html":
         return send_from_directory(STATIC_DIR, "overview_ui.html")
+    if filename == "excel_preview_ui.html":
+        return send_from_directory(STATIC_DIR, "excel_preview_ui.html")
     if filename == "bill_ui.html":
         return send_from_directory(STATIC_DIR, "bill_ui.html")
     for folder in (STATIC_DIR, BATCH_STATIC):
@@ -1077,6 +1080,240 @@ def _overview_preferences_payload() -> dict[str, Any]:
         "has_saved": has_saved,
         "all_envs": configured_envs,
     }
+
+
+def _excel_preview_policy_path() -> Path:
+    user = IDENTITY.current_user()
+    user_id = int(user.id) if user and getattr(user, "id", None) is not None else None
+    if user_id is None:
+        return NEW_DIR / "config" / "preferences" / "default" / "excel_preview.json"
+    return NEW_DIR / "config" / "preferences" / "users" / str(user_id) / "excel_preview.json"
+
+
+def _load_excel_preview_policy() -> dict[str, Any]:
+    path = _excel_preview_policy_path()
+    defaults: dict[str, Any] = {
+        "enabled": False,
+        "auto_cleanup": False,
+        "retention_days": 30,
+        "last_cleanup_at": "",
+    }
+    if not path.exists():
+        return defaults
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return defaults
+    if not isinstance(data, dict):
+        return defaults
+    for key, value in defaults.items():
+        if key in data:
+            defaults[key] = data[key]
+    try:
+        defaults["retention_days"] = max(0, int(defaults["retention_days"] or 0))
+    except (TypeError, ValueError):
+        defaults["retention_days"] = 30
+    defaults["enabled"] = bool(defaults.get("enabled"))
+    defaults["auto_cleanup"] = bool(defaults.get("auto_cleanup"))
+    defaults["last_cleanup_at"] = str(defaults.get("last_cleanup_at") or "")
+    return defaults
+
+
+def _save_excel_preview_policy(policy: dict[str, Any]) -> None:
+    path = _excel_preview_policy_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(policy, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _preview_excel_root() -> Path:
+    return _workspace_dir().resolve()
+
+
+def _preview_file_item(path: Path) -> dict[str, Any]:
+    stat = path.stat()
+    root = _preview_excel_root()
+    rel = str(path.relative_to(root)).replace("\\", "/")
+    try:
+        created_at = datetime.fromtimestamp(stat.st_ctime).isoformat(timespec="seconds")
+    except (OSError, OverflowError, ValueError):
+        created_at = ""
+    try:
+        mtime = datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds")
+    except (OSError, OverflowError, ValueError):
+        mtime = ""
+    return {
+        "id": rel,
+        "path": rel,
+        "filename": path.name,
+        "size": stat.st_size,
+        "created_at": created_at,
+        "mtime": mtime,
+        "staging": path.name.lower().endswith(".part.xlsx"),
+    }
+
+
+def _list_preview_excel_files() -> list[dict[str, Any]]:
+    root = _preview_excel_root()
+    if not root.exists():
+        return []
+    files: list[Path] = []
+    for path in root.rglob("*.xlsx"):
+        try:
+            if not path.is_file() or path.name.startswith("~$"):
+                continue
+            path.relative_to(root)
+        except (OSError, ValueError):
+            continue
+        files.append(path)
+
+    def mtime_key(path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    files.sort(key=mtime_key, reverse=True)
+    items: list[dict[str, Any]] = []
+    for path in files[:500]:
+        try:
+            items.append(_preview_file_item(path))
+        except OSError:
+            continue
+    return items
+
+
+def _resolve_preview_excel(raw: Any) -> Path:
+    text = str(raw or "").strip().replace("\\", "/")
+    if not text:
+        raise ValueError("请选择 Excel 文件")
+    if ".." in text or text.startswith("/") or ":" in text:
+        raise ValueError("Excel 文件路径无效")
+    path_value = Path(text)
+    if path_value.is_absolute():
+        raise ValueError("Excel 文件路径无效")
+    root = _preview_excel_root()
+    path = (root / path_value).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("文件必须位于当前用户目录") from exc
+    if path.suffix.lower() != ".xlsx":
+        raise ValueError("仅支持 .xlsx 文件")
+    if not path.is_file():
+        raise FileNotFoundError(f"未找到文件：{text}")
+    return path
+
+
+def _excel_cell_json(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (str, int, float, bool)):
+        return value
+    iso = getattr(value, "isoformat", None)
+    if callable(iso):
+        try:
+            return iso()
+        except Exception:  # noqa: BLE001
+            pass
+    return str(value)
+
+
+def _read_excel_preview_payload(path: Path, sheet: str, limit: int, offset: int) -> dict[str, Any]:
+    from openpyxl import load_workbook
+
+    limit = max(1, min(int(limit), 500))
+    offset = max(0, int(offset))
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        sheets = list(wb.sheetnames)
+        selected = sheet if sheet in sheets else (sheets[0] if sheets else "")
+        if not selected:
+            return {
+                "sheets": [],
+                "sheet": "",
+                "total_rows": 0,
+                "total_columns": 0,
+                "limit": limit,
+                "offset": 0,
+                "has_more": False,
+                "truncated_columns": False,
+                "headers": [],
+                "rows": [],
+            }
+        ws = wb[selected]
+        max_row = max(0, int(ws.max_row or 0))
+        max_column = max(0, int(ws.max_column or 0))
+        header_row = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
+        header = [_excel_cell_json(cell) for cell in (header_row or ())]
+        if max_column:
+            header = header[:max_column]
+        total_rows = max(0, max_row - 1)
+        start_row = min(offset + 2, max_row + 1)
+        end_row = min(max_row, start_row + limit - 1)
+        raw_rows: list[tuple[Any, ...]] = []
+        if start_row <= end_row:
+            raw_rows = list(ws.iter_rows(min_row=start_row, max_row=end_row, values_only=True))
+        preview_columns = min(max_column or len(header), 200)
+        rows = [
+            [_excel_cell_json(cell) for cell in (row or ())[:preview_columns]]
+            for row in raw_rows
+        ]
+        return {
+            "sheets": sheets,
+            "sheet": selected,
+            "total_rows": total_rows,
+            "total_columns": max_column,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(rows) < total_rows,
+            "truncated_columns": max_column > preview_columns,
+            "headers": header[:preview_columns],
+            "rows": rows,
+        }
+    finally:
+        wb.close()
+
+
+def _expired_preview_files(retention_days: int) -> list[dict[str, Any]]:
+    if retention_days <= 0:
+        return []
+    threshold = time.time() - (retention_days * 86400)
+    expired: list[dict[str, Any]] = []
+    for item in _list_preview_excel_files():
+        try:
+            path = _resolve_preview_excel(item["id"])
+            if path.stat().st_mtime < threshold:
+                expired.append(item)
+        except (OSError, ValueError, FileNotFoundError):
+            continue
+    return expired
+
+
+def _cleanup_preview_files(retention_days: int) -> list[str]:
+    if retention_days <= 0:
+        return []
+    deleted: list[str] = []
+    for item in _expired_preview_files(retention_days):
+        try:
+            path = _resolve_preview_excel(item["id"])
+            path.unlink()
+            deleted.append(item["filename"])
+        except (OSError, ValueError, FileNotFoundError):
+            continue
+    return deleted
+
+
+def _maybe_auto_cleanup_preview_files() -> list[str]:
+    policy = _load_excel_preview_policy()
+    if not policy["enabled"] or not policy["auto_cleanup"] or policy["retention_days"] <= 0:
+        return []
+    today = datetime.now().strftime("%Y-%m-%d")
+    if policy["last_cleanup_at"] == today:
+        return []
+    deleted = _cleanup_preview_files(int(policy["retention_days"]))
+    policy["last_cleanup_at"] = today
+    _save_excel_preview_policy(policy)
+    return deleted
 
 
 @app.get("/api/env-sites")
@@ -4130,6 +4367,135 @@ def api_artifacts_download():
     if requested_kind and actual_kind != requested_kind:
         return jsonify({"success": False, "message": "产物类型与文件不匹配", "code": "FORBIDDEN"}), 403
     return _send_excel_attachment(excel_path)
+
+
+@app.get("/api/excel-preview/files")
+def api_excel_preview_files():
+    """列出当前用户目录下的全部 Excel，供表格预览页切换查看。"""
+    try:
+        cleaned = _maybe_auto_cleanup_preview_files()
+        items = _list_preview_excel_files()
+        return jsonify({
+            "success": True,
+            "data": {
+                "items": items,
+                "count": len(items),
+                "auto_cleaned": cleaned,
+            },
+        })
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "message": _user_facing_error(exc)}), 400
+
+
+@app.get("/api/excel-preview/content")
+def api_excel_preview_content():
+    """只读预览指定工作簿的某个 sheet，分页返回前若干行。"""
+    raw_file = request.args.get("file") or request.args.get("id")
+    try:
+        path = _resolve_preview_excel(raw_file)
+        limit = int(request.args.get("limit") or 100)
+        offset = int(request.args.get("offset") or 0)
+        sheet = str(request.args.get("sheet") or "").strip()
+        payload = _read_excel_preview_payload(path, sheet, limit, offset)
+    except (ValueError, TypeError, FileNotFoundError) as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "message": f"无法预览该 Excel：{_user_facing_error(exc)}"}), 400
+    payload.update({"filename": path.name, "id": str(path.relative_to(_preview_excel_root())).replace("\\", "/")})
+    return jsonify({"success": True, "data": payload})
+
+
+@app.get("/api/excel-preview/download")
+def api_excel_preview_download():
+    try:
+        path = _resolve_preview_excel(request.args.get("file") or request.args.get("id"))
+    except (ValueError, FileNotFoundError) as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    return _send_excel_attachment(path)
+
+
+@app.delete("/api/excel-preview/file")
+def api_excel_preview_delete():
+    try:
+        path = _resolve_preview_excel(request.args.get("file") or request.args.get("id"))
+        filename = path.name
+        path.unlink()
+        return jsonify({
+            "success": True,
+            "message": f"已销毁 {filename}",
+            "data": {"filename": filename, "deleted": True},
+        })
+    except FileNotFoundError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 404
+    except (ValueError, OSError) as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+
+
+@app.get("/api/excel-preview/policy")
+def api_excel_preview_policy_get():
+    policy = _load_excel_preview_policy()
+    try:
+        expired = _expired_preview_files(int(policy["retention_days"]))
+    except (TypeError, ValueError):
+        expired = []
+    return jsonify({
+        "success": True,
+        "data": {
+            **policy,
+            "expired_count": len(expired),
+            "expired": expired,
+        },
+    })
+
+
+@app.put("/api/excel-preview/policy")
+def api_excel_preview_policy_put():
+    body = request.get_json(silent=True) or {}
+    policy = _load_excel_preview_policy()
+    if "enabled" in body:
+        policy["enabled"] = bool(body.get("enabled"))
+    if "auto_cleanup" in body:
+        policy["auto_cleanup"] = bool(body.get("auto_cleanup"))
+    if "retention_days" in body:
+        try:
+            policy["retention_days"] = max(0, int(body.get("retention_days") or 0))
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "message": "清理天数须为非负整数"}), 400
+    _save_excel_preview_policy(policy)
+    return jsonify({
+        "success": True,
+        "message": "表格清理策略已保存",
+        "data": {
+            **policy,
+            "expired_count": len(_expired_preview_files(int(policy["retention_days"]))),
+        },
+    })
+
+
+@app.post("/api/excel-preview/cleanup")
+def api_excel_preview_cleanup():
+    body = request.get_json(silent=True) or {}
+    policy = _load_excel_preview_policy()
+    try:
+        retention_days = max(0, int(body.get("retention_days") or policy["retention_days"]))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "清理天数须为非负整数"}), 400
+    dry_run = bool(body.get("dry_run"))
+    expired = _expired_preview_files(retention_days)
+    if dry_run:
+        return jsonify({
+            "success": True,
+            "message": f"已匹配 {len(expired)} 个过期 Excel（未删除）",
+            "data": {"dry_run": True, "expired_count": len(expired), "expired": expired, "deleted": []},
+        })
+    deleted = _cleanup_preview_files(retention_days)
+    policy["last_cleanup_at"] = datetime.now().strftime("%Y-%m-%d")
+    _save_excel_preview_policy(policy)
+    return jsonify({
+        "success": True,
+        "message": f"清理完成：已销毁 {len(deleted)} 个过期 Excel",
+        "data": {"dry_run": False, "deleted_count": len(deleted), "deleted": deleted},
+    })
 
 
 @app.get("/api/policy/hygiene")
