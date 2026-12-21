@@ -113,6 +113,18 @@
       align-items: center;
     }
     .preview-toolbar .spacer { flex: 1 1 auto; }
+    body.na-app .preview-toolbar #btnDestroy {
+      border-color: var(--na-ui-danger);
+      background: var(--na-ui-danger);
+      color: #fff;
+    }
+    body.na-app .preview-toolbar #btnDestroy:disabled {
+      border-color: var(--na-ui-danger);
+      background: var(--na-ui-danger);
+      color: #fff;
+      opacity: 0.6;
+      filter: none;
+    }
     .preview-status {
       min-height: 1.2rem;
       font-size: 0.78rem;
@@ -343,7 +355,7 @@
               <select id="sheetSelect" disabled><option value="">请选择文件</option></select>
             </label>
             <button type="button" class="na-btn na-btn-secondary" id="btnDownload" disabled>下载</button>
-            <button type="button" class="na-btn na-btn-danger" id="btnDestroy" disabled>销毁</button>
+            <button type="button" class="na-btn btn-danger" id="btnDestroy" disabled>销毁</button>
             <span class="spacer"></span>
             <span class="preview-status" id="previewStatus">尚未选择 Excel 文件。</span>
           </div>
