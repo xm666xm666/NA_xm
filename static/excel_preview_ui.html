@@ -94,9 +94,10 @@
       width: 100%;
       max-height: 66vh;
       overflow: auto;
-      border: 1px solid var(--na-border);
+      border: 1px solid var(--na-ui-border, var(--na-border));
       border-radius: 12px;
-      background: var(--na-panel-2, rgba(15, 23, 42, 0.38));
+      background: var(--na-ui-surface, var(--na-panel-solid));
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
     }
     .preview-table {
       width: max-content;
@@ -121,11 +122,16 @@
       position: sticky;
       top: 0;
       z-index: 2;
-      background: color-mix(in srgb, var(--na-accent) 26%, var(--na-panel-solid, #0f172a));
-      color: var(--na-text);
-      font-weight: 700;
+      background: var(--na-ui-table-head, var(--na-accent-soft));
+      color: var(--na-text-muted);
+      font-weight: 650;
+      letter-spacing: 0.04em;
     }
-    .preview-table tr:nth-child(even) td { background: color-mix(in srgb, var(--na-text-muted) 7%, transparent); }
+    .preview-table tbody tr:nth-child(even) td {
+      background: var(--na-ui-row-hover, color-mix(in srgb, var(--na-text-muted) 7%, transparent));
+    }
+    .preview-table tbody tr:hover td { background: var(--na-ui-row-hover, var(--na-accent-soft)); }
+    .preview-table tbody tr:last-child td { border-bottom: 0; }
     .preview-pager {
       display: flex;
       flex-wrap: wrap;
@@ -134,19 +140,58 @@
       font-size: 0.76rem;
       color: var(--na-text-muted);
     }
-    .policy-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 0.7rem;
-      align-items: end;
-    }
-    .policy-grid label { display: grid; gap: 0.35rem; font-size: 0.78rem; }
-    .policy-check {
+    .policy-days-control {
       display: flex;
       align-items: center;
-      gap: 0.45rem;
-      min-height: 34px;
-      font-size: 0.8rem;
+      min-height: 38px;
+      overflow: hidden;
+      border: 1px solid var(--na-ui-border, var(--na-border));
+      border-radius: 10px;
+      background: var(--na-ui-control, rgba(255, 255, 255, 0.05));
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+    .policy-days-control:focus-within {
+      border-color: var(--na-accent);
+      background: var(--na-ui-control-hover, transparent);
+      box-shadow: 0 0 0 3px var(--na-accent-soft);
+    }
+    body.na-app .na-panel .policy-days-control input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: var(--na-text);
+      font-family: var(--na-font-mono);
+      font-size: 0.84rem;
+      padding: 0.58rem 0.7rem;
+      box-shadow: none;
+    }
+    body.na-app .na-panel .policy-days-control input:focus,
+    body.na-app .na-panel .policy-days-control input:focus-visible {
+      box-shadow: none;
+      background: transparent;
+    }
+    .policy-days-unit {
+      align-self: stretch;
+      display: grid;
+      place-items: center;
+      padding: 0 0.72rem;
+      border-left: 1px solid var(--na-border);
+      color: var(--na-text-muted);
+      background: var(--na-ui-control-hover, transparent);
+      font-size: 0.76rem;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .policy-hint {
+      margin: 0.15rem 0 0;
+      line-height: 1.55;
+    }
+    .na-policy-actions {
+      flex-wrap: wrap;
+    }
+    .na-policy-actions .na-btn {
+      flex: 1 1 auto;
     }
     .na-empty { padding: 2.2rem 1rem; text-align: center; }
     @media (max-width: 880px) {
@@ -192,18 +237,44 @@
 
         <section class="na-panel">
           <h2 class="na-panel-title">清理策略</h2>
-          <div class="policy-grid">
-            <label>
-              <span>保留天数</span>
-              <input id="policyDays" type="number" min="0" step="1" value="30" />
+          <p class="na-hint">按文件修改时间识别并清理当前用户目录下的过期 Excel。</p>
+          <div class="na-policy-form">
+            <label class="na-field">
+              <span class="na-field-label">保留天数</span>
+              <span class="policy-days-control">
+                <input id="policyDays" type="number" min="0" step="1" value="30" inputmode="numeric" />
+                <span class="policy-days-unit">天</span>
+              </span>
             </label>
-            <label class="policy-check"><input id="policyEnabled" type="checkbox" /> 启用策略</label>
-            <label class="policy-check"><input id="policyAuto" type="checkbox" /> 自动清理</label>
-          </div>
-          <p class="na-hint" id="policyHint">尚未保存策略。</p>
-          <div class="na-toolbar" style="margin-top:0.7rem">
-            <button type="button" class="na-btn na-btn-primary" id="btnSavePolicy">保存策略</button>
-            <button type="button" class="na-btn na-btn-secondary" id="btnCleanup">立即清理过期</button>
+            <div class="na-policy-switches">
+              <label class="na-switch-row">
+                <span class="na-switch-copy">
+                  <span class="na-switch-title">启用策略</span>
+                  <span class="na-switch-hint">保存后开始识别过期文件</span>
+                </span>
+                <input id="policyEnabled" type="checkbox" />
+                <span class="na-toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="na-switch-row">
+                <span class="na-switch-copy">
+                  <span class="na-switch-title">自动清理</span>
+                  <span class="na-switch-hint">刷新文件列表时自动清理</span>
+                </span>
+                <input id="policyAuto" type="checkbox" />
+                <span class="na-toggle-track" aria-hidden="true"></span>
+              </label>
+            </div>
+            <p class="na-hint policy-hint" id="policyHint">尚未保存策略。</p>
+            <div class="na-policy-actions">
+              <button type="button" class="na-btn na-btn-ghost" id="btnCleanup">
+                <span class="na-spinner" aria-hidden="true"></span>
+                <span class="na-btn-label">立即清理过期</span>
+              </button>
+              <button type="button" class="na-btn na-btn-primary" id="btnSavePolicy">
+                <span class="na-spinner" aria-hidden="true"></span>
+                <span class="na-btn-label">保存策略</span>
+              </button>
+            </div>
           </div>
         </section>
       </aside>
