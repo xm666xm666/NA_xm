@@ -30,7 +30,7 @@ def test_collect_rejects_finalized_output_path(monkeypatch, tmp_path):
     monkeypatch.setitem(
         server.BATCH,
         "parse_summary_sites",
-        lambda _raw: [SimpleNamespace(label="test", base_url="https://test.example.com")],
+        lambda _raw, **_kwargs: [SimpleNamespace(label="test", base_url="https://test.example.com")],
     )
     collect = MagicMock()
     monkeypatch.setitem(server.BATCH, "run_data_summary_collect", collect)
@@ -58,7 +58,7 @@ def test_collect_always_disables_channel_keys(monkeypatch, tmp_path):
     monkeypatch.setitem(
         server.BATCH,
         "parse_summary_sites",
-        lambda _raw: [SimpleNamespace(label="test", base_url="https://test.example.com")],
+        lambda _raw, **_kwargs: [SimpleNamespace(label="test", base_url="https://test.example.com")],
     )
     monkeypatch.setitem(server.BATCH, "default_excel_path", lambda root: root / "summary.xlsx")
     stats = SimpleNamespace(
@@ -100,7 +100,7 @@ def test_fill_missing_items_never_requests_channel_keys(monkeypatch, tmp_path):
     monkeypatch.setitem(
         server.BATCH,
         "parse_summary_sites",
-        lambda _raw: [SimpleNamespace(label="test", base_url="https://test.example.com")],
+        lambda _raw, **_kwargs: [SimpleNamespace(label="test", base_url="https://test.example.com")],
     )
     fill = MagicMock(return_value=({"message": "补全完成"}, tmp_path / "summary.xlsx"))
     monkeypatch.setitem(server.BATCH, "fill_missing_channel_keys", fill)

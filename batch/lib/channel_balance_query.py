@@ -776,6 +776,7 @@ class MultiSiteBalanceQueryResult:
 def run_multi_site_channel_balance_query(
     *,
     sites: list[Any],
+    user_id: int | None = None,
     query_used: bool = True,
     query_remain: bool = True,
     channel_type: str = "",
@@ -834,7 +835,7 @@ def run_multi_site_channel_balance_query(
         else:
             continue
 
-        enrich_site_from_env(cfg)
+        enrich_site_from_env(cfg, user_id=user_id)
         base_url = normalize_na_base_url(cfg.base_url)
         env = detect_env(base_url, cfg.env)
         label = cfg.label or base_url

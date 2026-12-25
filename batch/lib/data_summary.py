@@ -151,12 +151,14 @@ def token_sheet_title(env: str) -> str:
     return f"{key}-令牌管理"
 
 
-def _env_sites_path() -> Path:
-    return Path(__file__).resolve().parents[2] / "env" / "sites.json"
+def _env_sites_path(user_id: int | None = None) -> Path:
+    root = Path(__file__).resolve().parents[2]
+    if user_id is not None:
+        return root / "env" / "users" / str(int(user_id)) / "sites.json"
+    return root / "env" / "sites.json"
 
 
-def load_raw_env_sites() -> dict[str, Any]:
-    path = _env_sites_path()
+def _read_json_dict(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     try:
@@ -167,8 +169,23 @@ def load_raw_env_sites() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def match_env_site_dict(base_url: str, env: str = "") -> dict[str, Any] | None:
-    data = load_raw_env_sites()
+def _merge_env_site_data(shared: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(shared if isinstance(shared, dict) else {})
+    for key, value in (user if isinstance(user, dict) else {}).items():
+        merged[str(key)] = value
+    return merged
+
+
+def load_raw_env_sites(user_id: int | None = None, shared_only: bool = False) -> dict[str, Any]:
+    """读取站点配置；传入 user_id 时合并共享站点与用户独立站点。"""
+    shared = _read_json_dict(_env_sites_path())
+    if not user_id or shared_only:
+        return shared
+    return _merge_env_site_data(shared, _read_json_dict(_env_sites_path(user_id)))
+
+
+def match_env_site_dict(base_url: str, env: str = "", *, user_id: int | None = None) -> dict[str, Any] | None:
+    data = load_raw_env_sites(user_id=user_id)
     if not data:
         return None
     target = normalize_na_base_url(base_url)
@@ -192,9 +209,9 @@ def _blank(value: Any) -> bool:
     return value is None or str(value).strip() == ""
 
 
-def enrich_site_from_env(site: SiteConfig) -> SiteConfig:
-    """sites.json 预置的账号密码 / totp_secret 在请求未带时自动补上。"""
-    raw = match_env_site_dict(site.base_url, site.env)
+def enrich_site_from_env(site: SiteConfig, *, user_id: int | None = None) -> SiteConfig:
+    """共享或用户 sites.json 预置的账号密码 / totp_secret 在请求未带时自动补上。"""
+    raw = match_env_site_dict(site.base_url, site.env, user_id=user_id)
     if not raw:
         return site
     if _blank(site.username) and raw.get("username"):
@@ -215,10 +232,20 @@ def enrich_site_from_env(site: SiteConfig) -> SiteConfig:
     return site
 
 
-def enrich_auth_from_env(auth: dict[str, Any], *, base_url: str = "", env: str = "") -> dict[str, Any]:
-    """页面未填的账号密码 / Token / TOTP，按地址从 env/sites.json 补上。"""
+def enrich_auth_from_env(
+    auth: dict[str, Any],
+    *,
+    base_url: str = "",
+    env: str = "",
+    user_id: int | None = None,
+) -> dict[str, Any]:
+    """页面未填的账号密码 / Token / TOTP，按地址从共享或用户 env 补上。"""
     out = dict(auth or {})
-    raw = match_env_site_dict(base_url or str(out.get("base_url") or ""), env or str(out.get("env") or ""))
+    raw = match_env_site_dict(
+        base_url or str(out.get("base_url") or ""),
+        env or str(out.get("env") or ""),
+        user_id=user_id,
+    )
     if raw:
         if _blank(out.get("username")) and raw.get("username"):
             out["username"] = str(raw.get("username") or "").strip()
@@ -230,11 +257,22 @@ def enrich_auth_from_env(auth: dict[str, Any], *, base_url: str = "", env: str =
             out["user_id"] = raw.get("user_id")
         if _blank(out.get("default_key")) and raw.get("default_key"):
             out["default_key"] = str(raw.get("default_key") or "").strip()
-    return enrich_auth_totp(out, base_url=base_url or str(out.get("base_url") or ""), env=env or str(out.get("env") or ""))
+    return enrich_auth_totp(
+        out,
+        base_url=base_url or str(out.get("base_url") or ""),
+        env=env or str(out.get("env") or ""),
+        user_id=user_id,
+    )
 
 
-def enrich_auth_totp(auth: dict[str, Any], *, base_url: str = "", env: str = "") -> dict[str, Any]:
-    """登录请求未带 TOTP 密钥时，按地址从 env/sites.json 补上。"""
+def enrich_auth_totp(
+    auth: dict[str, Any],
+    *,
+    base_url: str = "",
+    env: str = "",
+    user_id: int | None = None,
+) -> dict[str, Any]:
+    """登录请求未带 TOTP 密钥时，按地址从共享或用户 env 补上。"""
     out = dict(auth or {})
     if pick_totp_secret(out.get("totp_secret"), out.get("otp_secret"), out.get("otp_code"), out.get("verification_code")):
         if not str(out.get("totp_secret") or "").strip():
@@ -244,7 +282,7 @@ def enrich_auth_totp(auth: dict[str, Any], *, base_url: str = "", env: str = "")
                 out.get("verification_code"),
             )
         return out
-    raw = match_env_site_dict(base_url, env)
+    raw = match_env_site_dict(base_url, env, user_id=user_id)
     if not raw:
         return out
     secret = pick_totp_secret(mapping=raw)
@@ -1548,7 +1586,7 @@ def login_site_auth(site: SiteConfig) -> dict[str, Any]:
     return inspect_site_auth(site, use_site_otp=True)
 
 
-def parse_sites(raw_sites: list[dict[str, Any]]) -> list[SiteConfig]:
+def parse_sites(raw_sites: list[dict[str, Any]], *, user_id: int | None = None) -> list[SiteConfig]:
     sites: list[SiteConfig] = []
     for item in raw_sites or []:
         base_url = str(item.get("base_url") or "").strip()
@@ -1575,7 +1613,7 @@ def parse_sites(raw_sites: list[dict[str, Any]]) -> list[SiteConfig]:
             )
         )
     for site in sites:
-        enrich_site_from_env(site)
+        enrich_site_from_env(site, user_id=user_id)
     return sites
 
 

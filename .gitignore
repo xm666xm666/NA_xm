@@ -36,6 +36,7 @@ docs/
 # 多环境站点凭据（保留示例，勿提交真实账号）
 env/sites.json
 env/upstream.json
+env/users/
 env/hygiene_policy.json
 env/*.local.json
 deploy/k8s/secret.yaml

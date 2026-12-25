@@ -31,13 +31,13 @@
 
 源码仓库：[github.com/xm666xm666/NA_xm](https://github.com/xm666xm666/NA_xm)（公开，默认分支：`master`）。
 
-> **公开仓库安全**：`env/sites.json`、`env/upstream.json`、本地 `.env`、日志、缓存、Python 虚拟运行环境与导出文件均由 `.gitignore` 排除；示例和测试中的凭据均为不可用占位符。请勿提交任何真实密钥、验证码或站点账号。
+> **公开仓库安全**：`env/sites.json`、`env/upstream.json`、`env/users/`（用户独立配置）、本地 `.env`、日志、缓存、Python 虚拟运行环境与导出文件均由 `.gitignore` 排除；示例和测试中的凭据均为不可用占位符。请勿提交任何真实密钥、验证码或站点账号。
 
 > **项目维护约定**：每次代码或配置更新都要同步检查并完善本 README，确保功能说明、配置方式和部署步骤与当前实现一致；更新完成后同步到 GitHub 的 `master`、`stand-alone` 和 `container` 分支。
 
 > **许可证**：本项目采用 [NA_xm 个人使用与商业合作许可证（v1.0）](LICENSE)。自然人可免费用于个人、学习、研究和其他非商业用途；企业或其他商业使用者必须先通知作者，并取得书面合作或商业授权。未获得授权时，不得商业使用。
 
-网关环境按 `env/sites.json` **已配置站点**循环。文案用集群名：**生产**（原 prod）、**非生产**（原 test / uat）。首次未排序时 `test` / `uat` / `prod` 优先展示；工作台与 NA 信息的「预设列表」支持**拖拽排序**，保存到服务端后两处共用同一顺序。NA信息、数据汇总和一表总览也支持 `k8s-test`、`k8s-uat` 等自定义站点 key，汇总 Excel 与余额表按实际环境动态创建工作表。历史 Excel 工作表名、快捷按钮仍可能出现 `test` / `uat` / `prod`，与「有几套网关集群」不是同一件事；两站齐全即为覆盖完成，不必写满三站。
+网关环境按共享 `env/sites.json` 与个人 `env/users/<用户ID>/sites.json` 合并后的**已配置站点**循环。文案用集群名：**生产**（原 prod）、**非生产**（原 test / uat）。首次未排序时 `test` / `uat` / `prod` 优先展示；工作台与 NA 信息的「预设列表」支持**拖拽排序**，保存到服务端后两处共用同一顺序。NA信息、数据汇总和一表总览也支持 `k8s-test`、`k8s-uat` 等自定义站点 key，汇总 Excel 与余额表按实际环境动态创建工作表。历史 Excel 工作表名、快捷按钮仍可能出现 `test` / `uat` / `prod`，与「有几套网关集群」不是同一件事；两站齐全即为覆盖完成，不必写满三站。
 
 ```text
 打开应用 ──→ 工作台（待办 / 六任务卡 / 全局站点认证 / 产物）
@@ -49,7 +49,7 @@
                                     │
                                     └──→ 数据汇总 ──→ 当前用户 Excel 目录/ai网关令牌及渠道列表_年月日时分秒.xlsx
 
-NA信息：按 `env/sites.json` 已配置站点读取服务端站点账号、密码与 TOTP，也支持在页内新增站点配置；预设列表支持拖拽排序并与工作台同步；呈现 New API NA渠道 / NA令牌列表，均按 ID 降序排列。渠道列按上游 1.0.5 列序对齐：ID、名称、分组、类型（完整 56 种映射）、状态、主备状态、响应时间、近一月活跃统计（以表格正文同款样式展示请求 / Token / 平均与峰值 RPM / TPM，无额外气泡底色，悬停查看活跃分钟与模型明细，双击复制完整统计）、已用/剩余、优先级、权重、批量配置、操作；令牌列按上游 1.0.5 列序对齐：名称、所属用户、状态（已启用/已禁用/已过期/已耗尽）、金额余额、Token 限额、Token 余额、分组、密钥（掩码显示 `sk-` 前缀与尾号，点击复制完整值）、可用模型、模型限流条数、IP限制、创建时间、过期时间、批量配置、操作。若当前老版本上游未返回 `active_endpoint`、`owner_username`、`input_token_quota` 等字段，前端会按实际返回自动隐藏对应列。两列表格按屏幕宽度自适应，支持名称、分组下拉、模型和状态筛选（全部 / 已启用 / 已禁用，默认全部）；长名称、分组、模型白名单、IP限制等字段在悬浮时展示完整内容并提供复制，批量配置列可把当前记录转换为一键填入的批量行。编辑弹窗复用上游源码组件，同环境会话复用可降低重复登录 429；保存请求自动携带本站 CSRF Token；仅当新版上游渠道详情返回 `backup_base_url` / `active_endpoint` 时注入「备用 API 地址」输入框，并在保存渠道时写回 `backup_base_url`，老版本上游不注入且自动剥离该字段，避免旧版 Unknown field。NA渠道支持勾选后批量测试，成功的响应时间同步更新到列表；也支持「批量填写备用地址」和「批量切换主备」，对应上游 1.0.5 渠道主备接口，旧版上游缺失该接口时会提示当前上游版本不支持渠道主备功能。NA令牌右侧依次为「上游用户管理」页内页签与「性能参数」按钮；用户管理跟随顶部当前环境和刷新操作，支持用户搜索、分组筛选、分页、创建、编辑、启停、提升、降级、注销及 Passkey / 2FA 重置，性能参数在独立页面打开
+NA信息：按共享 `env/sites.json` 与个人 `env/users/<用户ID>/sites.json` 合并后的站点读取服务端站点账号、密码与 TOTP，也支持在页内新增站点配置（普通用户写个人文件，超管默认写共享文件）；预设列表支持拖拽排序并与工作台同步；呈现 New API NA渠道 / NA令牌列表，均按 ID 降序排列。渠道列按上游 1.0.5 列序对齐：ID、名称、分组、类型（完整 56 种映射）、状态、主备状态、响应时间、近一月活跃统计（以表格正文同款样式展示请求 / Token / 平均与峰值 RPM / TPM，无额外气泡底色，悬停查看活跃分钟与模型明细，双击复制完整统计）、已用/剩余、优先级、权重、批量配置、操作；令牌列按上游 1.0.5 列序对齐：名称、所属用户、状态（已启用/已禁用/已过期/已耗尽）、金额余额、Token 限额、Token 余额、分组、密钥（掩码显示 `sk-` 前缀与尾号，点击复制完整值）、可用模型、模型限流条数、IP限制、创建时间、过期时间、批量配置、操作。若当前老版本上游未返回 `active_endpoint`、`owner_username`、`input_token_quota` 等字段，前端会按实际返回自动隐藏对应列。两列表格按屏幕宽度自适应，支持名称、分组下拉、模型和状态筛选（全部 / 已启用 / 已禁用，默认全部）；长名称、分组、模型白名单、IP限制等字段在悬浮时展示完整内容并提供复制，批量配置列可把当前记录转换为一键填入的批量行。编辑弹窗复用上游源码组件，同环境会话复用可降低重复登录 429；保存请求自动携带本站 CSRF Token；仅当新版上游渠道详情返回 `backup_base_url` / `active_endpoint` 时注入「备用 API 地址」输入框，并在保存渠道时写回 `backup_base_url`，老版本上游不注入且自动剥离该字段，避免旧版 Unknown field。NA渠道支持勾选后批量测试，成功的响应时间同步更新到列表；也支持「批量填写备用地址」和「批量切换主备」，对应上游 1.0.5 渠道主备接口，旧版上游缺失该接口时会提示当前上游版本不支持渠道主备功能。NA令牌右侧依次为「上游用户管理」页内页签与「性能参数」按钮；用户管理跟随顶部当前环境和刷新操作，支持用户搜索、分组筛选、分页、创建、编辑、启停、提升、降级、注销及 Passkey / 2FA 重置，性能参数在独立页面打开
 
 智能体：七类场景任务（新项目、火山/豆包、令牌、三站巡检、上游采集、总览分析、自定义）；可选 LLM 规划 → 渠道只读预检与逐行审批 → 智能提取、批量配置、数据汇总，可选上游信息 / 一表总览 / 智能分析；历史任务最多展示 100 条，支持恢复、复制草稿和任务级产物下载（Web / Jobs API / 兼容 /api/agent/run）
 上游创建：火山云项目与推理接入点管控；新建项目默认挂到 `default`，显示名称遵循 `项目名-负责人`，备注可编辑；默认返回已开通模型并支持上游版本选择；项目详情内可快捷切换模型创建、API Key 与接入点信息；接入点支持创建、编辑、停止、启动与删除，并同步展示上游标签（含「即将下线」）；`CreateEndpointRolling` 平滑切换支持全局一键执行，也可在单个项目内局部执行；目标模型下拉选择，版本自动联动且只列出可用版本，接入点 ID 保持不变
@@ -363,7 +363,7 @@ Web Pod 的 initContainer 会执行 `alembic upgrade head`，因此只有数据�
 - 多名网站用户可同时登录和操作。容器默认使用 **1 个 Gunicorn worker + 8 个线程**，K8s Web 固定为 **1 个副本**；当前内存后台任务不支持多进程或多 Pod 轮询。需要水平扩容时，必须先接入外部任务队列与共享产物存储，不能直接增加 worker 或副本数。
 - 数据汇总、渠道余额、使用日志、上游信息、上游账单、一表总览和智能分析的 Excel 按网站用户隔离，写入 `excel/users/<网站用户ID>/excel/`。同名文件不会互相覆盖，「最新文件」、产物列表和下载只读取当前账户目录；未登录的本地测试仍兼容原 `excel/`。升级前根目录中的共享历史文件不会自动分配给任何账户。
 - 智能体任务在后台显式使用任务创建人的目录，启动、确认、重试和同步执行均保持一致；产物下载同时校验任务归属和功能权限。使用日志导出任务也绑定创建人，其他账户不能查询或取消，超管可管理全部任务。
-- `env/sites.json`、`env/upstream.json` 和卫生策略属于整个部署实例的共享配置，不按用户复制。上游站点及云凭据变更会影响本实例所有用户，应仅授权给受信任的管理人员。
+- `env/sites.json`、`env/upstream.json` 是超管维护的共享底座；每位网站用户另有 `env/users/<网站用户ID>/sites.json` 与 `env/users/<网站用户ID>/upstream.json`，站点按 key 合并、上游按火山/Azure 厂商覆盖。卫生策略仍属整个部署实例的共享配置。共享站点及云凭据变更会影响本实例所有用户，应仅授权给受信任的管理人员。
 - Compose 使用 `na_excel` 持久卷保存全部用户产物；K8s 使用 `na-xm-excel` PVC，并采用 `Recreate` 更新策略避免单副本存储的滚动挂载冲突。备份时应包含整个 `excel/users/` 目录。
 
 ### 首个超管与用户管理
@@ -455,8 +455,8 @@ Web Pod 的 initContainer 会执行 `alembic upgrade head`，因此只有数据�
 | 最近产物 | `GET /api/workspace/summary` 返回的最新数据汇总 / 上游 / 账单 / 总览 / 分析文件名与时间。橙色 **含密钥** 仅当「密钥 / API Key」等列**单元格有值**（空列、`N/A`、分析表密钥摘要不算） |
 | 任务卡 | **新项目接入** → 智能提取；**例行盘点** → 数据汇总；**上游采集** → 上游信息；**上游账单** → 账单页；**卫生清理** → 一表总览（可带分析表 id）；**智能体跑通** → 智能体 |
 | 认证与策略 | **全局站点认证**（见下）；卫生策略可在此编辑，或跳到总览 |
-| 环境芯片 | 按 `env/sites.json` **已配置站点**显示。标签用集群名（**生产** / **非生产**）；历史 key 仍可能是 test / uat / prod。芯片：已认证 / 需临时验证码 / TOTP 已预置 / 需手填验证码 |
-| 预设列表 | 在「站点认证」中打开，可新增、编辑或删除共享站点配置，与 NA信息使用同一份 `env/sites.json`；编辑时密码 / TOTP 留空则保持原值 |
+| 环境芯片 | 按共享 `env/sites.json` 与个人 `env/users/<用户ID>/sites.json` 合并后的**已配置站点**显示。标签用集群名（**生产** / **非生产**）；历史 key 仍可能是 test / uat / prod。芯片：已认证 / 需临时验证码 / TOTP 已预置 / 需手填验证码 |
+| 预设列表 | 在「站点认证」中打开，可新增、编辑或删除当前用户可写站点；普通用户写个人 `env/users/<用户ID>/sites.json`，超管默认维护共享 `env/sites.json`，并与 NA信息使用同一份合并结果；编辑时密码 / TOTP 留空则保持原值 |
 | 顶栏短句 | Tab 右侧一句 5–10 字，刷新随机换一条，不重复上一句 |
 
 数据接口：`GET /api/workspace/summary`（`env_sites[]` 含 `session_ready`、`cluster`）。卫生策略摘要一并返回，完整读写见 [工作台 / 产物 / 卫生策略 API](#工作台--产物--卫生策略-api)。
@@ -1269,7 +1269,7 @@ NA 账号若在「个人设置 → 安全设置」启用了登录 2FA，密码�
 
 - 支持认证器 **6 位 TOTP**、**8 位备用码**，或 **Base32 原始密钥**（见下一小节）；TOTP 约 **30 秒**一变
 - **一次性验证码**不写入 `localStorage` / 日志（`otp_code` 已脱敏）
-- **原始密钥**可预置在 `env/sites.json` 的 `totp_secret`（该文件本身勿提交仓库）
+- **原始密钥**可预置在 `env/sites.json` 或 `env/users/<用户ID>/sites.json` 的 `totp_secret`（这些文件本身勿提交仓库）
 - 先「测试连接」成功后，会话缓存可让后续渠道/令牌操作在约 2 小时内不必反复填码
 - 智能体提取 + 门禁往往超过 30 秒：未预置密钥时，请在**确认写入前**看认证器填最新码
 - 多站点汇总：各站 **各用各的验证器 / 密钥**，不要把同一码填到所有环境。建议先工作台 [全局站点认证](#全局站点认证)
@@ -1277,7 +1277,7 @@ NA 账号若在「个人设置 → 安全设置」启用了登录 2FA，密码�
 
 #### TOTP 原始密钥（sites.json）
 
-二次验证绑定时拿到的 **Base32 密钥**可预写进 `env/sites.json`。请求当下按 RFC 6238 / Google Authenticator 生成当前 6 位码。获取方式见 [NA 站点参数](#na-站点参数已配置站点)。
+二次验证绑定时拿到的 **Base32 密钥**可预写进 `env/sites.json`（共享）或 `env/users/<用户ID>/sites.json`（个人）。请求当下按 RFC 6238 / Google Authenticator 生成当前 6 位码。获取方式见 [NA 站点参数](#na-站点参数已配置站点)。
 
 ```json
 "prod": {
@@ -1295,7 +1295,7 @@ NA 账号若在「个人设置 → 安全设置」启用了登录 2FA，密码�
 | `otpauth://totp/...?secret=…` | 从 URI 取出 secret |
 | 6 位数字 / 8 位备用码 | 仍按一次性验证码原样提交 |
 
-地址能对上 `sites.json` 时，批量配置测试连接 / 批量、数据汇总采集与补密钥会**自动带上**该密钥，不必每次手抄认证器。密钥**不下发到浏览器**（`GET /api/env-sites` 只返回 `has_totp_secret`），也不写入 localStorage。
+地址能对上当前用户可见的共享/个人站点配置时，批量配置测试连接 / 批量、数据汇总采集与补密钥会**自动带上**该密钥，不必每次手抄认证器。密钥**不下发到浏览器**（`GET /api/env-sites` 只返回 `has_totp_secret`），也不写入 localStorage。
 
 已预置密钥或工作台会话仍有效时，数据汇总 / 一表总览**不再弹窗**要验证码。未预置且会话过期时，再在页面二次验证框粘贴密钥或当前码。
 
@@ -1307,7 +1307,7 @@ NA 账号若在「个人设置 → 安全设置」启用了登录 2FA，密码�
 
 #### 环境快捷切换（已配置站点）
 
-连接配置标题右侧按 `env/sites.json` **已填写 `base_url` 的站点**显示快捷按钮（历史 key 仍可能叫 test / uat / prod）：
+连接配置标题右侧按当前用户可见的共享/个人站点配置中**已填写 `base_url` 的站点**显示快捷按钮（历史 key 仍可能叫 test / uat / prod）：
 
 ```bash
 cp env/sites.example.json env/sites.json
@@ -1316,7 +1316,7 @@ cp env/sites.example.json env/sites.json
 
 | 行为 | 说明 |
 | ---- | ---- |
-| **未配置** | 无 `env/sites.json`，或已配置站点均无有效 `base_url` → **按钮整组隐藏** |
+| **未配置** | 当前用户无共享/个人站点，或已配置站点均无有效 `base_url` → **按钮整组隐藏** |
 | **部分配置** | 仅显示/启用已填写的站点；未填的不出现。两站齐全即为覆盖完成，不必写满三站 |
 | **点击** | 填入地址、用户名与认证模式等公开配置；密码、Token 和 TOTP 不下发，留空时由服务端按同地址补齐，本地只持久化非敏感字段 |
 | **数据汇总** | 本地站点列表为空时**自动识别**同一文件并填入卡片；也可点「从 env 载入」覆盖 |
@@ -1326,7 +1326,7 @@ cp env/sites.example.json env/sites.json
 
 接口：`GET /api/env-sites`（批量配置快捷按钮、网站列表、智能体共用）。
 
-测试连接、批量写入、智能体任务在页面未填密码 / TOTP 时，会按相同 `base_url`（或站点 `env`）从 `env/sites.json` 补齐 `username`、`password`、`access_token`、`totp_secret`。已手填的字段不会被覆盖，自定义其他地址不会继承服务端秘密。
+测试连接、批量写入、智能体任务在页面未填密码 / TOTP 时，会按相同 `base_url`（或站点 `env`）从当前用户可见的共享/个人站点文件补齐 `username`、`password`、`access_token`、`totp_secret`。已手填的字段不会被覆盖，自定义其他地址不会继承服务端秘密。
 
 ### 渠道管理
 
@@ -2514,7 +2514,7 @@ python agent/tests/test_pipeline_runner.py
 | `POST` | `/api/extract`       | 渠道智能提取（`use_llm` 默认 false）；`for_update: true` 时不要求密钥；传 `extract_mode=token` 时等价于令牌提取 |
 | `POST` | `/api/extract-token` | 令牌智能提取（规则拼接，无 LLM）                                                  |
 | `GET`  | `/api/batch-config`  | 默认 NA 公开连接配置与 `has_*` 状态；不返回密码、Token、TOTP 或默认 Key       |
-| `GET`  | `/api/env-sites`     | test/uat/prod 快捷连接；无 `env/sites.json` 时 `configured=false`；只含公开配置与 `has_*` 状态，不含秘密明文 |
+| `GET`  | `/api/env-sites`     | 当前用户可见站点快捷连接（共享 `env/sites.json` + 个人 `env/users/<用户ID>/sites.json`）；无配置时 `configured=false`；只含公开配置与 `has_*` 状态，不含秘密明文 |
 
 
 #### `POST /api/extract`（渠道）
@@ -2600,7 +2600,7 @@ python agent/tests/test_pipeline_runner.py
 | `POST` | `/api/channel-models`        | 渠道模型目录（令牌用）             |
 | `GET`  | `/api/channel-types`         | 渠道类型列表                  |
 
-账号密码认证可附带 `otp_code`（6 位、8 位备用码，或 TOTP 原始密钥）以及 `totp_secret`。服务端会按 `base_url` 从 `env/sites.json` 补齐 `totp_secret`。Access Token 模式一般不需要登录 OTP。请求体可带 `verify_ssl`（默认 `true`）。
+账号密码认证可附带 `otp_code`（6 位、8 位备用码，或 TOTP 原始密钥）以及 `totp_secret`。服务端会按 `base_url` 从当前用户可见的共享/个人站点配置补齐 `totp_secret`。Access Token 模式一般不需要登录 OTP。请求体可带 `verify_ssl`（默认 `true`）。
 
 `POST /api/batch-update-channels` **请求体：** `base_url`、认证字段、`batch_text`、`dry_run`（默认 `true` 仅预览）和确认执行时可传的布尔值 `overwrite_remark`。**不读取、不覆盖密钥**；备注为空时自动写入本行规范化后的 `base_url`，已有备注仅当 `overwrite_remark=true` 才覆盖。预更新固定按“将覆盖”的结果展示差异，并返回 `remark_overwrite_candidates` 供页面弹窗确认。按名称+分组匹配；名称列支持 `原名称=>新名称`。  
 **响应** `data`：`matched_count`、`updated_count`、`skipped_count`、`failed_count`、`remark_overwrite_candidates`、`dry_run`、`items[]`。
@@ -2673,7 +2673,7 @@ python agent/tests/test_pipeline_runner.py
 
 ### NA信息 API
 
-这些接口均只接受已经授予“NA信息”功能的本网站账户。环境限定为 `test`、`uat`、`prod`；上游账号、密码和 TOTP 不在请求体中传递，而是从服务器的 `env/sites.json` 获取。
+这些接口均只接受已经授予“NA信息”功能的本网站账户。环境限定为 `test`、`uat`、`prod`；上游账号、密码和 TOTP 不在请求体中传递，而是从服务器上当前用户可见的共享/个人站点配置获取。
 
 | 方法 | 路径 | 说明 |
 | ---- | ---- | ---- |
@@ -2760,7 +2760,7 @@ python agent/tests/test_pipeline_runner.py
 
 | 方法     | 路径 | 说明 |
 | ------ | ---- | ---- |
-| `GET`  | `/api/upstream/config` | 是否已配置火山 / Azure 凭证（脱敏） |
+| `GET`  | `/api/upstream/config` | 当前用户是否已配置火山 / Azure 凭证（脱敏；共享 + 个人按厂商合并） |
 | `POST` | `/api/upstream/collect` | 一次采集两侧，写入 `上游信息_汇总_*.xlsx`（当前用户 Excel 目录；两张工作表） |
 | `GET`  | `/api/upstream/info` | 最新汇总 Excel 摘要 |
 | `GET`  | `/api/upstream/download` | 下载最新汇总 Excel |
@@ -2804,7 +2804,7 @@ python agent/tests/test_pipeline_runner.py
 该组接口需要独立功能权限 `upstream_create`。凭证读取方式与上游信息相同；POST 可携带 `access_key_id` / `secret_access_key`，GET 可带非敏感查询参数，文件已配置 Secret 时页面可留空。
 
 
-凭证优先 `env/upstream.json`，否则 `env/sites.json` 的 `upstream.volc` / `upstream.azure`。
+凭证优先共享 `env/upstream.json`，其次共享 `env/sites.json` 的 `upstream.volc` / `upstream.azure`，最后按厂商被个人 `env/users/<用户ID>/upstream.json` 覆盖。
 
 - 火山：须为 IAM Access Key（`AKLT…`），不是方舟推理 Key。采集结果中 **项目方** 为 `项目名-负责人`，无负责人则为 `项目名-N/A`。**最后一列「部署时间」** 来自接入点 `CreateTime`，没有则从 `ep-YYYYMMDDHHmmss` 解析。详见 [项目方：项目名-负责人](#项目方项目名-负责人)。
 - Azure：须为 Entra 应用注册 + 订阅 IAM。Excel **项目 / 负责人** 来自账号标记名 `1`，按**最后一个** `-` 拆开（项目名可含 `-`，负责人在最后一段）；没有该标记则两列均为 `N/A`。**最后一列「部署时间」** 来自 ARM `systemData.createdAt`（东八区），未返回则留空。详见 [Azure OpenAI 配置与权限](#azure-openai-配置与权限)。
@@ -3003,6 +3003,8 @@ node scripts/export_deck_pdf.mjs           # → output/NA-自动配置工具-�
 | `env/sites.json` | 已配置站点快捷连接 + 可选 `upstream.volc` / `upstream.azure`（过渡期 key 仍可能是 test / uat / prod） | **勿提交** |
 | `env/sites.example.json` | 脱敏模板（含 `_comment`）。程序**不会**读取 | 可提交 |
 | `env/upstream.json` | 可选：只放火山 IAM + Azure 服务主体，**优先于** `sites.json` 里的 `upstream` | **勿提交** |
+| `env/users/<用户ID>/sites.json` | 当前网站用户自己的站点；与共享站点按 key 合并，同名时个人站点覆盖共享站点 | **勿提交** |
+| `env/users/<用户ID>/upstream.json` | 当前网站用户自己的火山/Azure 上游；按厂商覆盖共享上游，未配置厂商继续用共享配置 | **勿提交** |
 | `env/hygiene_policy.json` | 卫生策略（宽限期天数、用量阈值等）；缺省用内置默认 | **勿提交** |
 | `当前用户 Excel 目录/_hygiene_status.json` | 一表总览页建议的禁用、重新启用处理状态（`open` / `done` / `restored` 等）；不修改历史分析 Excel | **勿提交** |
 | `batch/data/token_keys.json` | 令牌密钥缓存 | **勿提交** |
@@ -3021,17 +3023,20 @@ cp env/sites.example.json env/sites.json   # 快捷按钮 + 上游凭证都写�
 
 1. 复制模板：`cp env/sites.example.json env/sites.json`（Windows 可用资源管理器复制后改名）。
 2. 把占位符换成真实值。`xxxxxxxx-…`、`AKLT****`、`00000000-…0001` 都是脱敏样例，**不能原样用来采集**。
-3. `sites.json` / `upstream.json` 已在 `.gitignore`，不要提交仓库、不要贴到聊天/工单。
+3. `sites.json`、`upstream.json` 与 `env/users/` 已在 `.gitignore`，不要提交仓库、不要贴到聊天/工单。
 4. 上游信息页可点「从 env 载入」把已填字段铺到输入框；密钥类字段服务端有则不必再手填。
 
 程序读上游凭证的顺序：
 
 | 优先级 | 文件 | 识别哪些键 |
 | ------ | ---- | ---------- |
-| 1 | `env/upstream.json` | 顶层 `volc` / `azure`，或包在 `upstream` 里；也可把火山字段直接写在根上 |
-| 2 | `env/sites.json` | `upstream.volc`、`upstream.azure`（与 test/uat/prod 同文件） |
+| 1（共享底座） | `env/upstream.json` | 顶层 `volc` / `azure`，或包在 `upstream` 里；也可把火山字段直接写在根上 |
+| 2（共享兜底） | `env/sites.json` | `upstream.volc`、`upstream.azure`（与 test/uat/prod 同文件） |
+| 3（个人覆盖） | `env/users/<用户ID>/upstream.json` | 与 `upstream.json` 同结构；按厂商覆盖共享配置，其余厂商继续共享 |
 
-两处都配了同一厂商时，**只用 `upstream.json` 里那套**（先读到即停）。`sites.example.json` 永远不参与读取。
+站点配置也分两层：`env/sites.json` 是超管维护的共享站点，普通用户在 NA 信息 / 工作台新增站点时写入 `env/users/<用户ID>/sites.json`。读取时把两层按站点 key 合并，同名个人站点覆盖共享站点；普通用户不能编辑或删除共享站点，超管可维护共享站点与自己的个人站点。
+
+两处都配了同一厂商时，个人 `env/users/<用户ID>/upstream.json` 覆盖共享配置。`sites.example.json` 永远不参与读取。
 
 `upstream.json` 也可单独建（不必复制整份 sites 模板），最小形态：
 
@@ -3058,7 +3063,7 @@ cp env/sites.example.json env/sites.json   # 快捷按钮 + 上游凭证都写�
 
 ### NA 站点参数（已配置站点）
 
-给 **批量配置连接快捷按钮、NA信息、数据汇总卡片、智能体、工作台全局认证** 用。`env/sites.json` 按**实际站点**填写（过渡期 key 仍可能是 test / uat / prod），**不要把生产验证器填到非生产**。至少填 `base_url` 该站点按钮才会出现。两站齐全即为覆盖完成，不必写满三站。
+给 **批量配置连接快捷按钮、NA信息、数据汇总卡片、智能体、工作台全局认证** 用。共享站点在 `env/sites.json`，个人站点在 `env/users/<用户ID>/sites.json`；两者按**实际站点 key** 合并（过渡期 key 仍可能是 test / uat / prod），**不要把生产验证器填到非生产**。至少填 `base_url` 该站点按钮才会出现。两站齐全即为覆盖完成，不必写满三站。
 
 网关现为 **两套集群**：**非生产**（原 test + uat）、**生产**（原 prod）。工具继续识别旧 key；新功能按「已配置站点」循环。分组名里的 test/uat/prod 与「有几套集群」不是同一件事。
 
@@ -3072,7 +3077,7 @@ cp env/sites.example.json env/sites.json   # 快捷按钮 + 上游凭证都写�
 | `access_token` | NA **个人设置 → 系统访问令牌**（或管理员签发的 Token） | 与 `user_id` 一起用，**可代替** username/password | 不要和账密混填同一套（填了 Token 且未填账密时按 Token 模式） |
 | `user_id` | 同上，创建 Token 时显示的用户 ID；或 NA 用户管理里的数字 ID | 整数 | 不要填用户名 |
 
-`GET /api/env-sites` **不会**把 `totp_secret`、`password`、`access_token` 或 `default_key` 明文下发到浏览器，只给公开的 `has_*` 状态。测试连接、批量、汇总、智能体在页面留空时，服务端按相同 `base_url`（或站点 `env`）从本文件补齐。NA信息默认按所选 `test` / `uat` / `prod` 从本文件建立服务端会话；页内「新增站点」和「预设列表」可新增、编辑或删除站点条目，NA信息站点配置仅保存 TOTP 原始密钥。
+`GET /api/env-sites` **不会**把 `totp_secret`、`password`、`access_token` 或 `default_key` 明文下发到浏览器，只给公开的 `has_*` 状态。测试连接、批量、汇总、智能体在页面留空时，服务端按相同 `base_url`（或站点 `env`）从当前用户可见的共享/个人文件补齐。NA信息默认按所选 `test` / `uat` / `prod` 建立服务端会话；页内「新增站点」和「预设列表」可新增、编辑或删除站点条目，普通用户写个人文件，超管默认写共享文件，NA信息站点配置仅保存 TOTP 原始密钥。
 
 未开登录 2FA 的环境：`totp_secret` 可留空。但**含渠道密钥导出** 仍要走 `/api/verify`，未预置密钥时会弹窗要码。
 

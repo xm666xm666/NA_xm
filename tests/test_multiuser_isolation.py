@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +41,155 @@ def test_excel_files_with_same_name_are_isolated_by_user(tmp_path, monkeypatch):
     assert second.read_bytes() == b"second-user"
     assert first == tmp_path / "excel" / "users" / "1" / "excel" / filename
     assert second == tmp_path / "excel" / "users" / "2" / "excel" / filename
+
+
+def test_env_sites_merge_shared_and_user_and_keep_scope(tmp_path, monkeypatch):
+    from batch.lib import env_clusters
+
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "ENV_DIR", tmp_path / "env")
+    monkeypatch.setattr(app_module, "ENV_SITES_FILE", tmp_path / "env" / "sites.json")
+    monkeypatch.setattr(app_module, "ENV_USERS_DIR", tmp_path / "env" / "users")
+    monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(7))
+    monkeypatch.setattr(app_module, "_ensure_batch", lambda: None)
+    monkeypatch.setattr(
+        app_module,
+        "BATCH",
+        {
+            "ordered_site_keys": env_clusters.ordered_site_keys,
+            "normalize_na_base_url": lambda value: str(value or "").strip().rstrip("/"),
+            "pick_totp_secret": lambda *_args, **_kwargs: "",
+        },
+    )
+
+    shared = tmp_path / "env" / "sites.json"
+    shared.parent.mkdir(parents=True, exist_ok=True)
+    shared.write_text(
+        json.dumps(
+            {
+                "test": {
+                    "base_url": "https://na-test.example.com",
+                    "username": "shared-test",
+                    "password": "shared-pass",
+                },
+                "prod": {
+                    "base_url": "https://na-prod.example.com",
+                    "username": "shared-prod",
+                    "password": "shared-prod-pass",
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    user_file = tmp_path / "env" / "users" / "7" / "sites.json"
+    user_file.parent.mkdir(parents=True, exist_ok=True)
+    user_file.write_text(
+        json.dumps(
+            {
+                "test": {
+                    "base_url": "https://na-test-user.example.com",
+                    "username": "user-test",
+                    "password": "user-pass",
+                },
+                "uat": {
+                    "base_url": "https://na-uat.example.com",
+                    "username": "user-uat",
+                    "password": "uat-pass",
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    pack = app_module._load_env_sites_for(7)
+    scopes = app_module._env_site_scope_map(7)
+
+    assert set(pack["available"]) == {"test", "prod", "uat"}
+    assert pack["sites"]["test"]["base_url"] == "https://na-test-user.example.com"
+    assert pack["sites"]["prod"]["base_url"] == "https://na-prod.example.com"
+    assert scopes["test"] == "user"
+    assert scopes["prod"] == "shared"
+    assert scopes["uat"] == "user"
+
+
+def test_normal_user_cannot_write_shared_env_site(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "ENV_DIR", tmp_path / "env")
+    monkeypatch.setattr(app_module, "ENV_SITES_FILE", tmp_path / "env" / "sites.json")
+    monkeypatch.setattr(app_module, "ENV_USERS_DIR", tmp_path / "env" / "users")
+    monkeypatch.setattr(app_module, "IDENTITY", FakeIdentity(8))
+
+    shared = tmp_path / "env" / "sites.json"
+    shared.parent.mkdir(parents=True, exist_ok=True)
+    shared.write_text(
+        json.dumps({"test": {"base_url": "https://na-test.example.com"}}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    try:
+        app_module._env_site_write_path("test")
+    except ValueError as exc:
+        assert "共享站点" in str(exc)
+    else:
+        raise AssertionError("普通用户不应能写共享站点")
+
+    assert app_module._env_site_write_path() == tmp_path / "env" / "users" / "8" / "sites.json"
+
+
+def test_upstream_config_merges_shared_and_user_by_vendor(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "NEW_DIR", tmp_path)
+    monkeypatch.setattr(app_module, "ENV_DIR", tmp_path / "env")
+    monkeypatch.setattr(app_module, "ENV_SITES_FILE", tmp_path / "env" / "sites.json")
+    monkeypatch.setattr(app_module, "ENV_UPSTREAM_FILE", tmp_path / "env" / "upstream.json")
+    monkeypatch.setattr(app_module, "ENV_USERS_DIR", tmp_path / "env" / "users")
+
+    shared_upstream = tmp_path / "env" / "upstream.json"
+    shared_upstream.parent.mkdir(parents=True, exist_ok=True)
+    shared_upstream.write_text(
+        json.dumps(
+            {
+                "volc": {
+                    "access_key_id": "shared-ak",
+                    "secret_access_key": "shared-sk",
+                    "region": "cn-beijing",
+                },
+                "azure": {
+                    "tenant_id": "shared-tenant",
+                    "client_id": "shared-client",
+                    "client_secret": "shared-secret",
+                    "subscription_id": "shared-sub",
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    user_upstream = tmp_path / "env" / "users" / "9" / "upstream.json"
+    user_upstream.parent.mkdir(parents=True, exist_ok=True)
+    user_upstream.write_text(
+        json.dumps(
+            {
+                "volc": {
+                    "access_key_id": "user-ak",
+                    "secret_access_key": "user-sk",
+                    "region": "cn-beijing",
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    cfg = app_module._load_upstream_config_for(9)
+
+    assert cfg["volc"]["access_key_id"] == "user-ak"
+    assert cfg["azure"]["tenant_id"] == "shared-tenant"
+    assert cfg["azure"]["client_id"] == "shared-client"
+    assert cfg["azure"]["client_secret"] == "shared-secret"
 
 
 def test_artifact_download_cannot_read_another_users_file(tmp_path, monkeypatch):

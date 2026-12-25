@@ -120,7 +120,15 @@
     .ws-site-manage-main { display: flex; flex-direction: column; min-width: 0; }
     .ws-site-manage-main strong { font-size: 0.85rem; }
     .ws-site-manage-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--na-text-muted); font-size: 0.74rem; }
+    .ws-site-manage-main .ws-site-meta { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
+    .ws-site-scope {
+      display: inline-flex; align-items: center; flex: 0 0 auto;
+      padding: 0.08rem 0.35rem; border: 1px solid var(--na-border);
+      border-radius: 999px; color: var(--na-text-muted);
+      background: var(--na-panel-hover, rgba(255,255,255,.05)); font-size: 0.66rem;
+    }
     .ws-site-manage-actions { display: flex; gap: 0.35rem; flex-shrink: 0; }
+    .ws-site-manage-lock { color: var(--na-text-muted); font-size: 0.7rem; white-space: nowrap; }
     .ws-site-modal {
       width: min(620px, 100%);
       max-height: calc(100dvh - 2rem);
@@ -1137,16 +1145,29 @@
         row.dataset.env = String(site.env || "");
         const main = document.createElement("div");
         main.className = "ws-site-manage-main";
-        main.innerHTML = `<strong>${escapeHtml(site.label || site.env)}</strong><span>${escapeHtml(site.base_url || "")} · ${escapeHtml(site.username || "")}</span>`;
+        const scopeText = site.scope === "user" ? "个人" : "共享";
+        const scopeTag = `<span class="ws-site-scope">${escapeHtml(scopeText)}</span>`;
+        const meta = document.createElement("span");
+        meta.className = "ws-site-meta";
+        meta.innerHTML = `${scopeTag}<span>${escapeHtml(site.base_url || "")} · ${escapeHtml(site.username || "")}</span>`;
+        main.innerHTML = `<strong>${escapeHtml(site.label || site.env)}</strong>`;
+        main.append(meta);
         const actions = document.createElement("div");
         actions.className = "ws-site-manage-actions";
-        const edit = document.createElement("button");
-        edit.type = "button"; edit.className = "na-btn na-btn-secondary"; edit.textContent = "编辑";
-        edit.addEventListener("click", () => openWsSiteConfig(site));
-        const remove = document.createElement("button");
-        remove.type = "button"; remove.className = "na-btn na-btn-ghost na-btn-danger"; remove.textContent = "删除";
-        remove.addEventListener("click", () => deleteWsSite(site));
-        actions.append(edit, remove);
+        if (site.editable !== false) {
+          const edit = document.createElement("button");
+          edit.type = "button"; edit.className = "na-btn na-btn-secondary"; edit.textContent = "编辑";
+          edit.addEventListener("click", () => openWsSiteConfig(site));
+          const remove = document.createElement("button");
+          remove.type = "button"; remove.className = "na-btn na-btn-ghost na-btn-danger"; remove.textContent = "删除";
+          remove.addEventListener("click", () => deleteWsSite(site));
+          actions.append(edit, remove);
+        } else {
+          const lock = document.createElement("span");
+          lock.className = "ws-site-manage-lock";
+          lock.textContent = "共享站点由超管统一维护";
+          actions.append(lock);
+        }
         row.append(main, actions);
         row.addEventListener("dragstart", (event) => {
           event.dataTransfer.effectAllowed = "move";

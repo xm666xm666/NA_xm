@@ -48,7 +48,9 @@ BATCH_CONFIG = BATCH_DIR / "config.json"
 ENV_DIR = NEW_DIR / "env"
 ENV_SITES_FILE = ENV_DIR / "sites.json"
 ENV_UPSTREAM_FILE = ENV_DIR / "upstream.json"
+ENV_USERS_DIR = ENV_DIR / "users"
 _LIB_LOCK = threading.RLock()
+_ENV_WRITE_LOCK = threading.RLock()
 
 
 def _ensure_excel_dir() -> Path:
@@ -62,6 +64,159 @@ def _workspace_dir(user_id: int | None = None) -> Path:
     if user_id is None:
         return NEW_DIR
     return NEW_DIR / "excel" / "users" / str(int(user_id))
+
+
+def _current_user() -> Any:
+    return IDENTITY.current_user()
+
+
+def _current_user_id() -> int | None:
+    try:
+        user = _current_user()
+    except RuntimeError:
+        return None
+    if user and getattr(user, "id", None) is not None:
+        return int(user.id)
+    return None
+
+
+def _current_user_is_superadmin() -> bool:
+    try:
+        user = _current_user()
+    except RuntimeError:
+        return False
+    return bool(user and getattr(user, "role", "") == ROLE_SUPERADMIN)
+
+
+def _user_env_sites_path(user_id: int | None) -> Path | None:
+    if user_id is None:
+        return None
+    return ENV_USERS_DIR / str(int(user_id)) / "sites.json"
+
+
+def _user_env_upstream_path(user_id: int | None) -> Path | None:
+    if user_id is None:
+        return None
+    return ENV_USERS_DIR / str(int(user_id)) / "upstream.json"
+
+
+def _read_json_dict(path: Path | None) -> dict[str, Any]:
+    if not path or not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _merge_env_site_data(shared: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
+    """共享站点为底座，用户站点按 key 覆盖；用户顺序优先。"""
+    shared_data = shared if isinstance(shared, dict) else {}
+    user_data = user if isinstance(user, dict) else {}
+    merged = dict(shared_data)
+    for key, value in user_data.items():
+        merged[str(key)] = value
+    return merged
+
+
+def _env_site_scope_map(user_id: int | None = None) -> dict[str, str]:
+    """返回当前可见站点 key 的来源：shared / user。"""
+    user = user_id
+    if user is None:
+        user = _current_user_id()
+    shared_data = _read_json_dict(ENV_SITES_FILE)
+    user_data = _read_json_dict(_user_env_sites_path(user))
+    scopes: dict[str, str] = {}
+    for key in shared_data:
+        if key.startswith("_"):
+            continue
+        scopes[str(key)] = "shared"
+    for key in user_data:
+        if key.startswith("_"):
+            continue
+        scopes[str(key)] = "user"
+    return scopes
+
+
+def _env_site_write_path(env_key: str | None = None) -> Path:
+    """选择站点写入文件；普通用户写自己的目录，超管/无登录写共享文件。"""
+    user_id = _current_user_id()
+    if user_id is None or _current_user_is_superadmin():
+        if user_id is None:
+            return ENV_SITES_FILE
+        if env_key:
+            personal_path = _user_env_sites_path(user_id)
+            personal = _read_json_dict(personal_path)
+            shared = _read_json_dict(ENV_SITES_FILE)
+            if env_key in personal and env_key not in shared:
+                return personal_path
+        return ENV_SITES_FILE
+
+    personal_path = _user_env_sites_path(user_id)
+    personal = _read_json_dict(personal_path)
+    if env_key and env_key in personal:
+        return personal_path
+    if env_key and env_key in _read_json_dict(ENV_SITES_FILE):
+        raise ValueError("共享站点由超管统一维护，当前用户不能修改或删除")
+    return personal_path
+
+
+def _load_env_site_data(path: Path | None = None) -> dict[str, Any]:
+    """读取指定站点文件；未指定时返回当前可写文件的数据。"""
+    target = path or _env_site_write_path()
+    data = _read_json_dict(target)
+    return data
+
+
+def _write_env_site_data(data: dict[str, Any], path: Path | None = None) -> None:
+    """写入站点文件，保留元数据并尽量按既有顺序排列。"""
+    target = path or _env_site_write_path()
+    if target is None:
+        raise ValueError("缺少站点配置文件路径")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_batch()
+    ordered: dict[str, Any] = {}
+    for key, value in (data or {}).items():
+        if str(key).startswith("_"):
+            ordered[key] = value
+    for key in BATCH["ordered_site_keys"](data):
+        if key not in ordered:
+            ordered[key] = data[key]
+    for key, value in data.items():
+        if key not in ordered:
+            ordered[key] = value
+    with target.open("w", encoding="utf-8") as f:
+        json.dump(ordered, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+
+
+def _load_env_sites_for(user_id: int | None) -> dict[str, Any]:
+    """读取共享站点 + 指定用户站点，用户站点同 key 覆盖共享站点。"""
+    _ensure_batch()
+    shared_data = _read_json_dict(ENV_SITES_FILE)
+    user_data = _read_json_dict(_user_env_sites_path(user_id))
+    data = _merge_env_site_data(shared_data, user_data)
+
+    sites: dict[str, Any] = {}
+    available: list[str] = []
+    for key in BATCH["ordered_site_keys"](data):
+        site = _normalize_env_site(data.get(key))
+        if site:
+            sites[key] = site
+            available.append(key)
+
+    source = str(ENV_SITES_FILE.relative_to(NEW_DIR)).replace("\\", "/")
+    user_path = _user_env_sites_path(user_id)
+    if user_path is not None and user_path.exists():
+        user_source = str(user_path.relative_to(NEW_DIR)).replace("\\", "/")
+        source = f"{source} + {user_source}"
+    return {
+        "configured": bool(available),
+        "sites": sites,
+        "available": available,
+        "source": source,
+    }
 
 
 def _ensure_user_excel_dir(user_id: int | None = None) -> Path:
@@ -416,6 +571,12 @@ def _ensure_batch():
         if not _lib_is_batch():
             _reload_batch_modules()
         return BATCH
+
+
+def _batch_parse_sites(raw_sites: list[dict[str, Any]]) -> list[Any]:
+    """用当前登录用户解析站点，自动从共享/个人 env 补齐凭据。"""
+    _ensure_batch()
+    return BATCH["parse_summary_sites"](raw_sites or [], user_id=_current_user_id())
 
 
 def _user_facing_error(exc: BaseException) -> str:
@@ -816,32 +977,8 @@ def _normalize_env_site(raw: Any) -> dict[str, Any] | None:
 
 
 def _load_env_sites() -> dict[str, Any]:
-    """读取 env/sites.json；不存在或无效则返回空（前端隐藏快捷按钮）。"""
-    if not ENV_SITES_FILE.exists():
-        return {"configured": False, "sites": {}, "available": []}
-    try:
-        with ENV_SITES_FILE.open(encoding="utf-8") as f:
-            data = json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return {"configured": False, "sites": {}, "available": [], "error": "env/sites.json 无法解析"}
-
-    if not isinstance(data, dict):
-        return {"configured": False, "sites": {}, "available": []}
-
-    sites: dict[str, Any] = {}
-    available: list[str] = []
-    for key in BATCH["ordered_site_keys"](data):
-        site = _normalize_env_site(data.get(key))
-        if site:
-            sites[key] = site
-            available.append(key)
-
-    return {
-        "configured": bool(available),
-        "sites": sites,
-        "available": available,
-        "source": str(ENV_SITES_FILE.relative_to(NEW_DIR)).replace("\\", "/"),
-    }
+    """读取当前用户的站点：共享 env/sites.json + 用户独立 env/users/<id>/sites.json。"""
+    return _load_env_sites_for(_current_user_id())
 
 
 def _new_site_key(label: str, base_url: str, existing_data: dict[str, Any]) -> str:
@@ -867,7 +1004,7 @@ def _new_site_key(label: str, base_url: str, existing_data: dict[str, Any]) -> s
 
 
 def _create_env_site_config(body: dict[str, Any]) -> dict[str, Any]:
-    """从 NA 信息页新增自定义站点；仅保存 TOTP 原始密钥。"""
+    """从 NA 信息页新增自定义站点；普通用户写入自己的 env 目录。"""
     if not isinstance(body, dict):
         raise ValueError("请填写站点连接配置")
 
@@ -888,31 +1025,27 @@ def _create_env_site_config(body: dict[str, Any]) -> dict[str, Any]:
     if user_totp_raw and not totp_secret:
         raise ValueError("仅支持 TOTP 原始密钥或 otpauth:// 链接")
 
-    if ENV_SITES_FILE.exists():
-        try:
-            with ENV_SITES_FILE.open(encoding="utf-8") as f:
-                data = json.load(f)
-        except (json.JSONDecodeError, OSError) as exc:
-            raise ValueError("env/sites.json 无法读取或解析") from exc
-        if not isinstance(data, dict):
-            data = {}
-    else:
-        data = {}
-
-    ENV_DIR.mkdir(parents=True, exist_ok=True)
-    env_key = _new_site_key(label, base_url, data)
-    raw_site = {
-        "label": label or env_key.upper(),
-        "base_url": base_url,
-        "username": username,
-        "password": password,
-    }
-    if totp_secret:
-        raw_site["totp_secret"] = totp_secret
-    data[env_key] = raw_site
-    with ENV_SITES_FILE.open("w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    with _ENV_WRITE_LOCK:
+        _ensure_batch()
+        user = _current_user()
+        user_id = int(user.id) if user and getattr(user, "id", None) is not None else None
+        write_path = _env_site_write_path()
+        data = _read_json_dict(write_path)
+        visible_keys = set((_load_env_sites_for(user_id).get("sites") or {}).keys())
+        env_key = _new_site_key(label, base_url, {key: None for key in visible_keys})
+        raw_site = {
+            "label": label or env_key.upper(),
+            "base_url": base_url,
+            "username": username,
+            "password": password,
+        }
+        if totp_secret:
+            raw_site["totp_secret"] = totp_secret
+        data[env_key] = raw_site
+        if user_id is not None and write_path == _user_env_sites_path(user_id):
+            data.setdefault("_owner_user_id", user_id)
+            data.setdefault("_owner_username", getattr(user, "username", "") or "")
+        _write_env_site_data(data, path=write_path)
 
     site = _normalize_env_site(raw_site) or {}
     return {
@@ -925,78 +1058,53 @@ def _create_env_site_config(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _load_env_site_data() -> dict[str, Any]:
-    if ENV_SITES_FILE.exists():
-        try:
-            with ENV_SITES_FILE.open(encoding="utf-8") as f:
-                data = json.load(f)
-        except (json.JSONDecodeError, OSError) as exc:
-            raise ValueError("env/sites.json 无法读取或解析") from exc
-        if not isinstance(data, dict):
-            data = {}
-    else:
-        data = {}
-    return data
-
-
-def _write_env_site_data(data: dict[str, Any]) -> None:
-    ENV_DIR.mkdir(parents=True, exist_ok=True)
-    ordered: dict[str, Any] = {}
-    for key, value in (data or {}).items():
-        if str(key).startswith("_"):
-            ordered[key] = value
-    for key in BATCH["ordered_site_keys"](data):
-        if key not in ordered:
-            ordered[key] = data[key]
-    if "upstream" in data:
-        ordered["upstream"] = data["upstream"]
-    for key, value in data.items():
-        if key not in ordered:
-            ordered[key] = value
-    with ENV_SITES_FILE.open("w", encoding="utf-8") as f:
-        json.dump(ordered, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-
-
 def _update_env_site_config(env_key: str, body: dict[str, Any]) -> dict[str, Any]:
-    """编辑已有站点；只覆盖本次修改的字段并保留其他站点配置。"""
+    """编辑当前用户可写的站点；只覆盖本次修改的字段。"""
     env_key = str(env_key or "").strip()
     if not isinstance(body, dict):
         raise ValueError("请填写站点连接配置")
 
-    data = _load_env_site_data()
-    raw_site = data.get(env_key)
-    if not isinstance(raw_site, dict):
-        raise ValueError("站点不存在或未配置")
+    with _ENV_WRITE_LOCK:
+        _ensure_batch()
+        write_path = _env_site_write_path(env_key)
+        data = _read_json_dict(write_path)
+        raw_site = data.get(env_key)
+        if not isinstance(raw_site, dict):
+            raise ValueError("站点不存在或未配置")
 
-    label = str(body.get("label") or "").strip() or env_key.upper()
-    base_url = BATCH["normalize_na_base_url"](str(body.get("base_url") or "").strip())
-    if not base_url:
-        raise ValueError("请填写登录网址")
-    username = str(body.get("username") or "").strip()
-    if not username:
-        raise ValueError("请填写账号")
+        label = str(body.get("label") or "").strip() or env_key.upper()
+        base_url = BATCH["normalize_na_base_url"](str(body.get("base_url") or "").strip())
+        if not base_url:
+            raise ValueError("请填写登录网址")
+        username = str(body.get("username") or "").strip()
+        if not username:
+            raise ValueError("请填写账号")
 
-    password = str(body.get("password") or "").strip()
-    if not password:
-        password = str(raw_site.get("password") or "")
-    if not password:
-        raise ValueError("请填写密码")
+        password = str(body.get("password") or "").strip()
+        if not password:
+            password = str(raw_site.get("password") or "")
+        if not password:
+            raise ValueError("请填写密码")
 
-    user_totp_raw = str(body.get("totp_secret") or body.get("totp") or "").strip()
-    totp_secret = BATCH["pick_totp_secret"](user_totp_raw) if user_totp_raw else ""
-    if user_totp_raw and not totp_secret:
-        raise ValueError("仅支持 TOTP 原始密钥或 otpauth:// 链接")
+        user_totp_raw = str(body.get("totp_secret") or body.get("totp") or "").strip()
+        totp_secret = BATCH["pick_totp_secret"](user_totp_raw) if user_totp_raw else ""
+        if user_totp_raw and not totp_secret:
+            raise ValueError("仅支持 TOTP 原始密钥或 otpauth:// 链接")
 
-    raw_site["label"] = label
-    raw_site["base_url"] = base_url
-    raw_site["username"] = username
-    raw_site["password"] = password
-    if totp_secret:
-        raw_site["totp_secret"] = totp_secret
-        raw_site.pop("otp_code", None)
-    data[env_key] = raw_site
-    _write_env_site_data(data)
+        raw_site["label"] = label
+        raw_site["base_url"] = base_url
+        raw_site["username"] = username
+        raw_site["password"] = password
+        if totp_secret:
+            raw_site["totp_secret"] = totp_secret
+            raw_site.pop("otp_code", None)
+        data[env_key] = raw_site
+        user = _current_user()
+        user_id = int(user.id) if user and getattr(user, "id", None) is not None else None
+        if user_id is not None and write_path == _user_env_sites_path(user_id):
+            data.setdefault("_owner_user_id", user_id)
+            data.setdefault("_owner_username", getattr(user, "username", "") or "")
+        _write_env_site_data(data, path=write_path)
 
     normalized = _normalize_env_site(raw_site) or {}
     return {
@@ -1010,36 +1118,46 @@ def _update_env_site_config(env_key: str, body: dict[str, Any]) -> dict[str, Any
 
 
 def _delete_env_site_config(env_key: str) -> dict[str, Any]:
-    """删除指定站点，仅移除该站点节点，不动其他站点或 upstream。"""
+    """删除当前用户可写的指定站点。"""
     env_key = str(env_key or "").strip()
-    data = _load_env_site_data()
-    raw_site = data.get(env_key)
-    if not isinstance(raw_site, dict):
-        raise ValueError("站点不存在")
-    data.pop(env_key, None)
-    _write_env_site_data(data)
+    with _ENV_WRITE_LOCK:
+        write_path = _env_site_write_path(env_key)
+        data = _read_json_dict(write_path)
+        raw_site = data.get(env_key)
+        if not isinstance(raw_site, dict):
+            raise ValueError("站点不存在")
+        data.pop(env_key, None)
+        _write_env_site_data(data, path=write_path)
     return {"env": env_key, "label": str(raw_site.get("label") or env_key.upper())}
 
 
 def _set_env_site_order(raw_envs: Any) -> list[str]:
-    """保存用户拖拽后的站点顺序，并要求顺序与当前已配置站点完全一致。"""
+    """保存当前用户的站点顺序，并要求顺序与当前可见站点完全一致。"""
     if not isinstance(raw_envs, list):
         raise ValueError("请提交站点顺序数组")
-    data = _load_env_site_data()
-    current = (_load_env_sites().get("available") or [])
-    if not current:
-        raise ValueError("暂无已配置站点，无法排序")
+    with _ENV_WRITE_LOCK:
+        _ensure_batch()
+        write_path = _env_site_write_path()
+        data = _read_json_dict(write_path)
+        current = (_load_env_sites().get("available") or [])
+        if not current:
+            raise ValueError("暂无已配置站点，无法排序")
 
-    ordered_envs: list[str] = []
-    for raw in raw_envs:
-        env = str(raw or "").strip().lower()
-        if env and env not in ordered_envs:
-            ordered_envs.append(env)
-    if len(ordered_envs) != len(current) or set(ordered_envs) != set(current):
-        raise ValueError("排序列表必须包含当前全部站点，且不能重复")
-    data["_site_order"] = ordered_envs
-    _write_env_site_data(data)
-    return ordered_envs
+        ordered_envs: list[str] = []
+        for raw in raw_envs:
+            env = str(raw or "").strip().lower()
+            if env and env not in ordered_envs:
+                ordered_envs.append(env)
+        if len(ordered_envs) != len(current) or set(ordered_envs) != set(current):
+            raise ValueError("排序列表必须包含当前全部站点，且不能重复")
+        data["_site_order"] = ordered_envs
+        user = _current_user()
+        user_id = int(user.id) if user and getattr(user, "id", None) is not None else None
+        if user_id is not None and write_path == _user_env_sites_path(user_id):
+            data.setdefault("_owner_user_id", user_id)
+            data.setdefault("_owner_username", getattr(user, "username", "") or "")
+        _write_env_site_data(data, path=write_path)
+        return ordered_envs
 
 
 def _overview_preferences_path() -> Path:
@@ -1691,6 +1809,7 @@ def api_platform_sites():
     """仅返回可选环境与地址，账号、密码和 TOTP 永不下发给浏览器。"""
     _ensure_batch()
     sites = _load_env_sites().get("sites") or {}
+    scopes = _env_site_scope_map()
     items = [
         {
             "env": env,
@@ -1700,6 +1819,8 @@ def api_platform_sites():
             "username": str(site.get("username") or ""),
             "has_password": bool(site.get("password")),
             "has_totp_secret": bool(site.get("has_totp_secret")),
+            "scope": scopes.get(env, "shared"),
+            "editable": _current_user_is_superadmin() or scopes.get(env, "shared") == "user",
         }
         for env, site in sites.items()
     ]
@@ -2475,27 +2596,32 @@ def _extract_upstream_sections(data: dict[str, Any]) -> tuple[Any, Any]:
     return volc_raw, azure_raw
 
 
-def _load_upstream_config() -> dict[str, Any]:
-    """读取上游凭证：优先 env/upstream.json，其次 env/sites.json。"""
+def _load_upstream_config_for(user_id: int | None = None) -> dict[str, Any]:
+    """读取上游凭证。
+
+    层级顺序：共享 env/upstream.json → 共享 env/sites.json#upstream →
+    用户 env/users/<user_id>/upstream.json。用户文件按厂商覆盖共享配置，
+    未配置的厂商仍会继续沿用共享配置。
+    """
     volc = _parse_volc_cred_dict(None)
     azure = _parse_azure_cred_dict(None)
-    source = ""
+    volc_source = ""
+    azure_source = ""
     error = ""
 
-    def apply_file(data: Any, src: str) -> None:
-        nonlocal volc, azure, source
+    def apply_file(data: Any, src: str, *, overwrite: bool = False) -> None:
+        nonlocal volc, azure, volc_source, azure_source
         if not isinstance(data, dict):
             return
         volc_raw, azure_raw = _extract_upstream_sections(data)
         parsed_volc = _parse_volc_cred_dict(volc_raw)
         parsed_azure = _parse_azure_cred_dict(azure_raw)
-        if _volc_ready(parsed_volc) and not _volc_ready(volc):
+        if _volc_ready(parsed_volc) and (overwrite or not _volc_ready(volc)):
             volc = parsed_volc
-            source = src
-        if _azure_ready(parsed_azure) and not _azure_ready(azure):
+            volc_source = src
+        if _azure_ready(parsed_azure) and (overwrite or not _azure_ready(azure)):
             azure = parsed_azure
-            if not source:
-                source = src
+            azure_source = src
 
     if ENV_UPSTREAM_FILE.exists():
         try:
@@ -2526,6 +2652,19 @@ def _load_upstream_config() -> dict[str, Any]:
                 str(ENV_SITES_FILE.relative_to(NEW_DIR)).replace("\\", "/") + "#upstream",
             )
 
+    user_upstream_path = _user_env_upstream_path(user_id)
+    if user_upstream_path and user_upstream_path.exists():
+        try:
+            with user_upstream_path.open(encoding="utf-8") as f:
+                user_data = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            if not error:
+                error = f"env/users/{int(user_id)}/upstream.json 无法解析"
+        else:
+            user_source = str(user_upstream_path.relative_to(NEW_DIR)).replace("\\", "/")
+            apply_file(user_data, user_source, overwrite=True)
+
+    source = " + ".join(dict.fromkeys(x for x in (volc_source, azure_source) if x))
     return {
         "configured": _volc_ready(volc) or _azure_ready(azure),
         "source": source,
@@ -2535,9 +2674,14 @@ def _load_upstream_config() -> dict[str, Any]:
     }
 
 
-def _missing_volc_cred_message() -> str:
+def _load_upstream_config() -> dict[str, Any]:
+    """按当前登录用户读取共享 + 个人上游配置。"""
+    return _load_upstream_config_for(_current_user_id())
+
+
+def _missing_volc_cred_message(user_id: int | None = None) -> str:
     """凭证缺失时的说明：example 不会被读取。"""
-    cfg = _load_upstream_config()
+    cfg = _load_upstream_config_for(_current_user_id() if user_id is None else user_id)
     if cfg.get("error"):
         return str(cfg["error"])
     if ENV_SITES_FILE.exists() or ENV_UPSTREAM_FILE.exists():
@@ -2554,8 +2698,8 @@ def _missing_volc_cred_message() -> str:
     return "请填写 Access Key ID / Secret Access Key，或在 env/sites.json 配置 upstream.volc"
 
 
-def _missing_azure_cred_message() -> str:
-    cfg = _load_upstream_config()
+def _missing_azure_cred_message(user_id: int | None = None) -> str:
+    cfg = _load_upstream_config_for(_current_user_id() if user_id is None else user_id)
     if cfg.get("error"):
         return str(cfg["error"])
     if ENV_SITES_FILE.exists() or ENV_UPSTREAM_FILE.exists():
@@ -2570,8 +2714,8 @@ def _missing_azure_cred_message() -> str:
     )
 
 
-def _resolve_azure_credentials(body: dict[str, Any]) -> dict[str, Any]:
-    file_cfg = _load_upstream_config().get("azure") or {}
+def _resolve_azure_credentials(body: dict[str, Any], *, user_id: int | None = None) -> dict[str, Any]:
+    file_cfg = _load_upstream_config_for(_current_user_id() if user_id is None else user_id).get("azure") or {}
     tenant = str(body.get("tenant_id") or body.get("tenant") or file_cfg.get("tenant_id") or "").strip()
     client_id = str(body.get("client_id") or body.get("app_id") or file_cfg.get("client_id") or "").strip()
     secret = str(
@@ -2598,9 +2742,9 @@ def _resolve_azure_credentials(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _resolve_volc_credentials(body: dict[str, Any]) -> tuple[str, str, str]:
+def _resolve_volc_credentials(body: dict[str, Any], *, user_id: int | None = None) -> tuple[str, str, str]:
     """优先请求体（页面手填），其次 env/upstream.json 或 sites.json。"""
-    file_cfg = _load_upstream_config().get("volc") or {}
+    file_cfg = _load_upstream_config_for(_current_user_id() if user_id is None else user_id).get("volc") or {}
     ak = str(body.get("access_key_id") or body.get("ak") or file_cfg.get("access_key_id") or "").strip()
     sk = str(
         body.get("secret_access_key") or body.get("sk") or file_cfg.get("secret_access_key") or ""
@@ -2614,11 +2758,12 @@ def _run_volc_collect(
     *,
     use_real_token_reference: bool = True,
     project_dir: Path | None = None,
+    user_id: int | None = None,
 ) -> tuple[Any, str]:
     """采集火山云。成功返回 (stats, "")，失败返回 (None, message)。"""
-    ak, sk, region = _resolve_volc_credentials(body)
+    ak, sk, region = _resolve_volc_credentials(body, user_id=user_id)
     if not ak or not sk:
-        return None, _missing_volc_cred_message()
+        return None, _missing_volc_cred_message(user_id)
     project_names = body.get("project_names") or body.get("projects") or []
     if isinstance(project_names, str):
         project_names = [x.strip() for x in project_names.replace(",", "\n").splitlines() if x.strip()]
@@ -2650,11 +2795,11 @@ def _run_volc_collect(
     return stats, ""
 
 
-def _run_azure_collect(body: dict[str, Any]) -> tuple[Any, str]:
+def _run_azure_collect(body: dict[str, Any], *, user_id: int | None = None) -> tuple[Any, str]:
     """采集 Azure OpenAI。成功返回 (stats, "")，失败返回 (None, message)。"""
-    cred = _resolve_azure_credentials(body)
+    cred = _resolve_azure_credentials(body, user_id=user_id)
     if not (cred["tenant_id"] and cred["client_id"] and cred["client_secret"]):
-        return None, _missing_azure_cred_message()
+        return None, _missing_azure_cred_message(user_id)
     include_api_keys = body.get("include_api_keys")
     if include_api_keys is None:
         include_api_keys = True
@@ -2703,21 +2848,13 @@ def _azure_collect_payload(stats: Any) -> dict[str, Any]:
 
 
 def _env_site_payloads() -> list[dict[str, Any]]:
-    """从 env/sites.json 取出已配置站点，供采集（含账密，TOTP 由 parse_sites 补齐）。"""
-    _ensure_batch()
-    if not ENV_SITES_FILE.exists():
-        return []
-    try:
-        data = json.loads(ENV_SITES_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return []
-    if not isinstance(data, dict):
-        return []
+    """取出当前用户可见站点，供采集（含账密，TOTP 由 parse_sites 补齐）。"""
+    env_pack = _load_env_sites()
+    sites = env_pack.get("sites") or {}
+    available = env_pack.get("available") or []
     rows: list[dict[str, Any]] = []
-    for env in BATCH["ordered_site_keys"](data):
-        item = data.get(env)
-        if not isinstance(item, dict):
-            continue
+    for env in available:
+        item = sites.get(env) or {}
         if not str(item.get("base_url") or "").strip():
             continue
         row = dict(item)
@@ -2861,7 +2998,7 @@ def _fill_overview_channel_keys(
 def _collect_gateway_workbook(body: dict[str, Any]) -> tuple[Path | None, str, Any]:
     """现场采集③ 网关表到临时文件；失败返回 (None, err, stats)。⑥ 默认含密钥。"""
     raw_sites = _merge_overview_sites(body)
-    sites = BATCH["parse_summary_sites"](raw_sites or [])
+    sites = _batch_parse_sites(raw_sites)
     if not sites:
         return None, "未配置 NA 站点。请填写 env/sites.json 的 test/uat/prod，或先在③采集一份网关表。", None
     include_keys = _overview_include_keys(body)
@@ -4384,7 +4521,7 @@ def api_overview_collect():
                 pass
 
     if include_keys and excel_path.exists():
-        sites = BATCH["parse_summary_sites"](_merge_overview_sites(body))
+        sites = _batch_parse_sites(_merge_overview_sites(body))
         pending = int((BATCH["scan_channel_key_status"](excel_path) or {}).get("pending_total") or 0)
         if sites and pending:
             warnings.append("正在按 test/uat/prod 补拉渠道密钥（遇 429 会停下，可稍后继续）")
@@ -4438,7 +4575,7 @@ def api_overview_fill_keys():
     """按所选总览或盘点 Excel 补全某一环境缺失项（应对 429）。"""
     _ensure_batch()
     body = request.get_json(silent=True) or {}
-    sites = BATCH["parse_summary_sites"](_merge_overview_sites(body))
+    sites = _batch_parse_sites(_merge_overview_sites(body))
     if len(sites) != 1:
         return jsonify({"success": False, "message": "继续补全缺失项请每次只选 1 个站点（test / uat / prod）"}), 400
     site = sites[0]
@@ -5075,7 +5212,7 @@ def api_workspace_auth():
         if otp_by_env.get(key):
             row["otp_code"] = otp_by_env[key]
         raw_sites.append(row)
-    sites = BATCH["parse_summary_sites"](raw_sites)
+    sites = _batch_parse_sites(raw_sites)
     if not sites:
         return jsonify({"success": False, "message": "没有可认证的站点"}), 400
     items = [BATCH["login_site_auth"](site) for site in sites]
@@ -5445,7 +5582,11 @@ def _merge_agent_connection(connection: dict) -> dict:
     elif defaults.get("verify_ssl") is not None:
         merged["verify_ssl"] = BATCH["coerce_verify_ssl"](defaults.get("verify_ssl"), True)
     _ensure_batch()
-    enriched = BATCH["enrich_auth_from_env"](merged, base_url=merged.get("base_url") or "")
+    enriched = BATCH["enrich_auth_from_env"](
+        merged,
+        base_url=merged.get("base_url") or "",
+        user_id=_current_user_id(),
+    )
     if auth_mode == "password":
         enriched["access_token"] = ""
     elif auth_mode in {"token", "access_token"}:
@@ -5456,7 +5597,7 @@ def _merge_agent_connection(connection: dict) -> dict:
 def _enrich_agent_sites(sites: list) -> list[dict[str, Any]]:
     """汇总站点未填的密码 / TOTP 从 env/sites.json 补齐。"""
     _ensure_batch()
-    parsed = BATCH["parse_summary_sites"](sites or [])
+    parsed = _batch_parse_sites(sites or [])
     out: list[dict[str, Any]] = []
     for site in parsed:
         row: dict[str, Any] = {
@@ -5482,11 +5623,11 @@ def _enrich_job_from_env(job: Any) -> None:
         job.sites = _enrich_agent_sites(job.sites)
 
 
-def _agent_collect_upstream(project_dir: Path) -> dict[str, Any]:
+def _agent_collect_upstream(project_dir: Path, *, user_id: int | None = None) -> dict[str, Any]:
     """智能体⑤：一键采集火山 + Azure，写入上游汇总表。无凭证/无数据则跳过。"""
     _ensure_batch()
-    volc_stats, volc_err = _run_volc_collect({}, project_dir=project_dir)
-    azure_stats, azure_err = _run_azure_collect({})
+    volc_stats, volc_err = _run_volc_collect({}, project_dir=project_dir, user_id=user_id)
+    azure_stats, azure_err = _run_azure_collect({}, user_id=user_id)
     volc_rows = list(getattr(volc_stats, "rows", None) or []) if volc_stats is not None else []
     azure_rows = list(getattr(azure_stats, "rows", None) or []) if azure_stats is not None else []
     if not volc_rows and not azure_rows:
@@ -5656,7 +5797,7 @@ def _agent_options(options: dict, *, require_confirm_default: bool) -> dict:
     }
 
 
-def _load_agent_job_deps(project_dir: Path = NEW_DIR):
+def _load_agent_job_deps(project_dir: Path = NEW_DIR, *, user_id: int | None = None):
     """返回按次重载的 agent/batch 调用包装，避免后台线程执行时 lib 被其它请求替换。"""
 
     def extract_fn(raw_text: str, *, use_llm: bool = True, llm_config: dict | None = None):
@@ -5699,7 +5840,7 @@ def _load_agent_job_deps(project_dir: Path = NEW_DIR):
         "parse_summary_sites": _batch_get("parse_summary_sites"),
         "run_data_summary_collect": _batch_get("run_data_summary_collect"),
         "default_excel_path": _batch_get("default_excel_path"),
-        "agent_collect_upstream": _agent_locked_op(_agent_collect_upstream),
+        "agent_collect_upstream": _agent_locked_op(lambda _project_dir: _agent_collect_upstream(_project_dir, user_id=user_id)),
         "agent_build_overview": _agent_locked_op(_agent_build_overview),
         "agent_run_analysis": _agent_locked_op(_agent_run_analysis),
     }
@@ -5712,7 +5853,7 @@ def _start_agent_job_thread(job, *, start_from: str | None = None):
     project_dir = _workspace_dir(job.owner_user_id)
     return agent_jobs.start_job_thread(
         job.id,
-        lambda: _load_agent_job_deps(project_dir),
+        lambda: _load_agent_job_deps(project_dir, user_id=job.owner_user_id),
         start_from=start_from,
     )
 
@@ -6123,7 +6264,11 @@ def _parse_auth(body: dict) -> dict:
         auth["verify_ssl"] = verify_ssl
     if totp_secret:
         auth["totp_secret"] = totp_secret
-    auth = BATCH["enrich_auth_from_env"](auth, base_url=requested_base_url)
+    auth = BATCH["enrich_auth_from_env"](
+        auth,
+        base_url=requested_base_url,
+        user_id=_current_user_id(),
+    )
     if auth_mode == "password":
         auth["access_token"] = ""
     elif auth_mode in {"token", "access_token"}:
@@ -6571,7 +6716,7 @@ def data_summary_inspect_auth():
     """采集前审查各站是否需要登录两步验证（不带验证码试登录）。"""
     _reload_batch_modules()
     body = request.get_json(silent=True) or {}
-    sites = BATCH["parse_summary_sites"](body.get("sites") or [])
+    sites = _batch_parse_sites(body.get("sites") or [])
     if not sites:
         return jsonify({"success": False, "message": "请至少配置一个网站（地址 + 用户名 + 密码）"}), 400
 
@@ -6596,7 +6741,7 @@ def data_summary_inspect_auth():
 def data_summary_collect():
     _reload_batch_modules()
     body = request.get_json(silent=True) or {}
-    sites = BATCH["parse_summary_sites"](body.get("sites") or [])
+    sites = _batch_parse_sites(body.get("sites") or [])
     if not sites:
         return jsonify({"success": False, "message": "请至少配置一个网站（地址 + 用户名 + 密码）"}), 400
 
@@ -6699,7 +6844,7 @@ def data_summary_fill_keys():
     """补全渠道、令牌及近一月活跃，保留密钥列但不拉取密钥。"""
     _reload_batch_modules()
     body = request.get_json(silent=True) or {}
-    sites = BATCH["parse_summary_sites"](body.get("sites") or [])
+    sites = _batch_parse_sites(body.get("sites") or [])
     if len(sites) != 1:
         return jsonify({"success": False, "message": "继续补全缺失项请每次只选 1 个站点"}), 400
     site = sites[0]
@@ -7449,10 +7594,14 @@ def channel_balance_query():
     try:
         if isinstance(raw_sites, list) and raw_sites:
             _reload_batch_modules()
-            sites = BATCH["parse_summary_sites"](raw_sites)
+            sites = _batch_parse_sites(raw_sites)
             if not sites:
                 return jsonify({"success": False, "message": "请至少填写一个有效站点地址"}), 400
-            result = BATCH["run_multi_site_channel_balance_query"](sites=sites, **common)
+            result = BATCH["run_multi_site_channel_balance_query"](
+                sites=sites,
+                user_id=_current_user_id(),
+                **common,
+            )
             metrics = []
             if result.query_used:
                 metrics.append("已用")
