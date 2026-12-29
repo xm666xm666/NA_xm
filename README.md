@@ -361,7 +361,7 @@ Web Pod 的 initContainer 会执行 `alembic upgrade head`，因此只有数据�
 
 ### 多人同时使用与数据隔离
 
-- 多名网站用户可同时登录和操作。容器默认使用 **1 个 Gunicorn worker + 8 个线程**，K8s Web 固定为 **1 个副本**；当前内存后台任务不支持多进程或多 Pod 轮询。需要水平扩容时，必须先接入外部任务队列与共享产物存储，不能直接增加 worker 或副本数。
+- 多名网站用户可同时登录和操作。容器默认使用 **1 个 Gunicorn worker + 16 个线程**、请求超时 **300 秒**，K8s Web 固定为 **1 个副本**；可用 `GUNICORN_WORKERS`、`GUNICORN_THREADS`、`GUNICORN_TIMEOUT` 环境变量覆盖。当前内存后台任务仍不支持多进程或多 Pod 轮询，需要水平扩容时必须先接入外部任务队列与共享产物存储，不能直接增加 worker 或副本数。
 - 数据汇总、渠道余额、使用日志、上游信息、上游账单、一表总览和智能分析的 Excel 按网站用户隔离，写入 `excel/users/<网站用户ID>/excel/`。同名文件不会互相覆盖，「最新文件」、产物列表和下载只读取当前账户目录；未登录的本地测试仍兼容原 `excel/`。升级前根目录中的共享历史文件不会自动分配给任何账户。
 - 智能体任务在后台显式使用任务创建人的目录，启动、确认、重试和同步执行均保持一致；产物下载同时校验任务归属和功能权限。使用日志导出任务也绑定创建人，其他账户不能查询或取消，超管可管理全部任务。
 - `env/sites.json`、`env/upstream.json` 是超管维护的共享底座；每位网站用户另有 `env/users/<网站用户ID>/sites.json` 与 `env/users/<网站用户ID>/upstream.json`，站点按 key 合并、上游按火山/Azure 厂商覆盖。卫生策略仍属整个部署实例的共享配置。共享站点及云凭据变更会影响本实例所有用户，应仅授权给受信任的管理人员。
@@ -2907,15 +2907,15 @@ python agent/tests/test_pipeline_runner.py
 
 网站化部分仍为一个 Flask 进程：`webapp/identity.py` 在应用创建时注册认证 Blueprint、加载账户会话与全局 API 守卫；业务模块保持原有 `app.py` 路由。生产时 Web 使用 PostgreSQL 18 存储账户、恢复验证码哈希、审计/任务/产物元数据，Redis 8 存储会话，Alembic 管理表结构。`/healthz` 是存活探针，`/readyz` 会验证账户数据库连接。容器镜像基于 Linux Python 3.12，因而可在 Rocky Linux 8/9 的 Docker 或 Podman 主机上运行。
 
-`agent` 与 `batch` 共用 Python 包名 `lib`。`app.py` 通过 `_pin_lib_root()` 在加载前清空 `lib.*` 缓存并从 `sys.path` 移除另一侧目录，确保每次仅有一侧 `lib` 在 `[0]` 位置；并用 `threading.RLock` 串行化加载，避免多 Tab 并发请求（如 `/api/llm-presets` 与 `/api/data-summary/info` 同时发起）导致 `ModuleNotFoundError`。
+`agent` 与 `batch` 共用 Python 包名 `lib`。`app.py` 通过 `_pin_lib_root()` 在加载前清空 `lib.*` 缓存并从 `sys.path` 移除另一侧目录，确保每次仅有一侧 `lib` 在 `[0]` 位置。`_LibModeGuard` 使用读写式并发控制：同一模式的 `batch`/`agent` 请求可并行执行，避免一个用户的长时间任务占满全局；只有 `batch` 与 `agent` 之间切换时才串行等待，防止多 Tab 并发请求（如 `/api/llm-presets` 与 `/api/data-summary/info` 同时发起）导致 `ModuleNotFoundError`。
 
 
 | 场景                                  | 处理                                         |
 | ----------------------------------- | ------------------------------------------ |
 | 启动                                  | 先加载 batch → agent → 再加载 batch              |
-| `/api/extract`、`/api/extract-token`、`/api/llm-presets` | 锁定后 `_pin_lib_root(AGENT_DIR)`，加载 agent 模块 |
-| `/api/data-summary/*`               | 锁定后 `_pin_lib_root(BATCH_DIR)`，重载 batch 模块 |
-| `/api/agent/run`、`/api/agent/jobs*` | 持锁加载 deps；后台线程执行流水线，SSE 推送进度               |
+| `/api/extract`、`/api/extract-token`、`/api/llm-presets` | 切换到 `agent` 模式并加载 agent 模块，同模式可并发 |
+| `/api/data-summary/*`               | 切换到 `batch` 模式并加载 batch 模块，同模式可并发 |
+| `/api/agent/run`、`/api/agent/jobs*` | 分别以 `agent`/`batch` 模式加载 deps；后台线程执行流水线，SSE 推送进度 |
 
 
 因此可在同一页面自由切换各 Tab。**修改 Python 代码后须重启** `run.bat`，不要仅刷新浏览器。
@@ -3354,7 +3354,7 @@ python app.py token-batch -c batch/config.json -f tokens.tsv
 batch 与 agent 共用包名 `lib`。首页加载 LLM 预设会切到 agent。请使用最新代码（批量接口会自动切回 batch）并**重启** `run.bat`。若页面仍只显示英文模块名，刷新后再试。
 
 **Q:** `/api/llm-presets` **报** `No module named 'lib.llm_client'`**？**  
-多为 agent/batch 的 `lib` 包在并发请求下竞态加载。请使用最新代码（已加 `_LIB_LOCK`）并**重启服务**；若仍出现，刷新页面重试。
+多为 agent/batch 的 `lib` 包在并发请求下竞态加载。请使用最新代码（已改为 `_LIB_MODE_GUARD` 读写式并发控制）并**重启服务**；若仍出现，刷新页面重试。
 
 **Q: 顶栏为什么没有 ①②③ 步骤圆圈了？**  
 已改为原模块全称、去掉序号。打开应用默认进入 **工作台**。Tab 右侧短句每次刷新不同；窗口窄时隐藏。提取 → 批量 → 汇总 仍可按任务卡或顶栏手动切换。
@@ -3490,7 +3490,7 @@ batch 与 agent 共用包名 `lib`。首页加载 LLM 预设会切到 agent。�
 - [x] Excel 表格外框 + 网格边框与分色
 - [x] 令牌 10 列完整导出；项目环境 = 分组
 - [x] 主表全量 + 重复表对照；按 ID 升序；同名渠道按 ID 保留
-- [x] agent/batch `lib` 模块隔离、请求时重载与并发锁（`_LIB_LOCK`）
+- [x] agent/batch `lib` 模块隔离、请求时重载与多线程并发守卫（`_LIB_MODE_GUARD`：同模式并行，跨模式切换互斥）
 - [x] 顶栏去掉步骤序号圆圈（信息架构改为工作台 + 原模块全称；右侧短句刷新随机更换）
 - [x] 明暗双主题切换（`na-theme.js`）与 favicon
 - [x] 18 页 HTML 产品演示稿（含智能体专页）

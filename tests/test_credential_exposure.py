@@ -91,6 +91,7 @@ def test_llm_presets_do_not_return_server_api_key():
         patch.object(app_module, "_load_llm_config", return_value=private),
         patch.object(app_module.importlib, "import_module", return_value=fake_module),
         patch.object(app_module, "_pin_lib_root", lambda _root: None),
+        patch.object(app_module, "_ensure_agent_loaded", lambda: None),
     ):
         with app_module.app.test_request_context("/api/llm-presets"):
             payload = _assert_no_secrets(app_module.llm_presets())

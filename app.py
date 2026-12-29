@@ -12,6 +12,7 @@ import threading
 import time
 import uuid
 import webbrowser
+from contextlib import contextmanager
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
@@ -51,6 +52,100 @@ ENV_UPSTREAM_FILE = ENV_DIR / "upstream.json"
 ENV_USERS_DIR = ENV_DIR / "users"
 _LIB_LOCK = threading.RLock()
 _ENV_WRITE_LOCK = threading.RLock()
+
+
+class _LibModeGuard:
+    """让同一种 lib（batch/agent）可被多用户并发执行，仅在 batch/agent 切换时互斥。"""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition(threading.RLock())
+        self._mode: str | None = None
+        self._readers = {"batch": 0, "agent": 0}
+        self._writer_thread: int | None = None
+        self._local = threading.local()
+
+    def _thread_counts(self) -> dict[str, int]:
+        counts = getattr(self._local, "counts", None)
+        if counts is None:
+            counts = {}
+            self._local.counts = counts
+        return counts
+
+    @contextmanager
+    def shared(self, mode: str, ensure_fn=None):
+        if mode not in {"batch", "agent"}:
+            raise ValueError(f"未知 lib 模式：{mode}")
+        me = threading.get_ident()
+        counts = self._thread_counts()
+        if counts.get(mode, 0) > 0:
+            counts[mode] += 1
+            try:
+                yield
+            finally:
+                counts[mode] -= 1
+                if counts[mode] == 0:
+                    counts.pop(mode, None)
+            return
+
+        other = "agent" if mode == "batch" else "batch"
+        if counts.get(other, 0) > 0:
+            raise RuntimeError(f"不能在当前线程持有 {other} lib 时嵌套进入 {mode}")
+        with self._cond:
+            while self._writer_thread is not None and self._writer_thread != me:
+                self._cond.wait()
+            if self._mode != mode:
+                while self._readers.get(other, 0) > 0:
+                    self._cond.wait()
+                self._switch_locked(mode, ensure_fn, me)
+            self._readers[mode] = self._readers.get(mode, 0) + 1
+            counts[mode] = 1
+
+        try:
+            yield
+        finally:
+            with self._cond:
+                counts[mode] -= 1
+                if counts[mode] == 0:
+                    counts.pop(mode, None)
+                self._readers[mode] -= 1
+                if self._readers[mode] == 0:
+                    self._cond.notify_all()
+
+    def switch_to(self, mode: str, ensure_fn=None) -> None:
+        """把当前进程 lib 切到指定模式；同模式或当前线程已持有同模式时直接返回。"""
+        if mode not in {"batch", "agent"}:
+            raise ValueError(f"未知 lib 模式：{mode}")
+        me = threading.get_ident()
+        counts = self._thread_counts()
+        if counts.get(mode, 0) > 0:
+            return
+        other = "agent" if mode == "batch" else "batch"
+        if counts.get(other, 0) > 0:
+            raise RuntimeError(f"不能在当前线程持有 {other} lib 时嵌套切换到 {mode}")
+
+        with self._cond:
+            while self._writer_thread is not None and self._writer_thread != me:
+                self._cond.wait()
+            if self._mode == mode:
+                return
+            while self._readers.get(other, 0) > 0:
+                self._cond.wait()
+            self._switch_locked(mode, ensure_fn, me)
+
+    def _switch_locked(self, mode: str, ensure_fn, me: int) -> None:
+        if self._mode == mode:
+            return
+        self._writer_thread = me
+        try:
+            if ensure_fn is not None:
+                ensure_fn()
+            self._mode = mode
+        finally:
+            self._writer_thread = None
+            self._cond.notify_all()
+
+
+_LIB_MODE_GUARD = _LibModeGuard()
 
 
 def _ensure_excel_dir() -> Path:
@@ -526,9 +621,7 @@ def _load_batch_modules():
 
             @wraps(value)
             def _call(*args, **kwargs):
-                with _LIB_LOCK:
-                    if not _lib_is_batch():
-                        _reload_batch_modules()
+                with _LIB_MODE_GUARD.shared("batch", ensure_fn=_ensure_batch_loaded):
                     return value(*args, **kwargs)
 
             return _call
@@ -565,12 +658,29 @@ def _lib_is_agent() -> bool:
         return False
 
 
-def _ensure_batch():
-    """首页会请求 /api/llm-presets（切到 agent/lib），之后批量接口的延迟 import 会失败。"""
+def _ensure_batch_loaded() -> None:
+    """仅在确认当前不是 batch lib 时重新载入 batch 模块。"""
     with _LIB_LOCK:
         if not _lib_is_batch():
             _reload_batch_modules()
-        return BATCH
+
+
+def _ensure_agent_loaded() -> None:
+    """仅在确认当前不是 agent lib 时重新载入 agent 提取模块。"""
+    with _LIB_LOCK:
+        if not _lib_is_agent():
+            _reload_agent_modules()
+
+
+def _ensure_batch():
+    """首页会请求 /api/llm-presets（切到 agent/lib），之后批量接口的延迟 import 会失败。"""
+    _LIB_MODE_GUARD.switch_to("batch", ensure_fn=_ensure_batch_loaded)
+    return BATCH
+
+
+def _prepare_agent():
+    """把 lib 切到 agent，并确保智能提取模块已重新加载。"""
+    _LIB_MODE_GUARD.switch_to("agent", ensure_fn=_ensure_agent_loaded)
 
 
 def _batch_parse_sites(raw_sites: list[dict[str, Any]]) -> list[Any]:
@@ -614,9 +724,7 @@ def _load_agent_extractor():
 
         @wraps(value)
         def _extract_channels(*args, **kwargs):
-            with _LIB_LOCK:
-                if not _lib_is_agent():
-                    _reload_agent_modules()
+            with _LIB_MODE_GUARD.shared("agent", ensure_fn=_ensure_agent_loaded):
                 return value(*args, **kwargs)
 
         return _extract_channels
@@ -630,9 +738,7 @@ def _load_agent_token_extractor():
 
         @wraps(value)
         def _extract_tokens(*args, **kwargs):
-            with _LIB_LOCK:
-                if not _lib_is_agent():
-                    _reload_agent_modules()
+            with _LIB_MODE_GUARD.shared("agent", ensure_fn=_ensure_agent_loaded):
                 return value(*args, **kwargs)
 
         return _extract_tokens
@@ -5190,7 +5296,7 @@ def api_workspace_summary():
 @app.post("/api/workspace/auth")
 def api_workspace_auth():
     """工作台全局认证：按 env/sites.json 已配置站点登录并写入会话缓存。"""
-    _reload_batch_modules()
+    _ensure_batch()
     env_pack = _load_env_sites()
     if not env_pack.get("configured"):
         return jsonify({"success": False, "message": "未配置 env/sites.json"}), 400
@@ -5438,8 +5544,7 @@ def api_hygiene_confirm_enable():
 
 @app.get("/api/llm-presets")
 def llm_presets():
-    with _LIB_LOCK:
-        _pin_lib_root(AGENT_DIR)
+    with _LIB_MODE_GUARD.shared("agent", ensure_fn=_ensure_agent_loaded):
         llm_client = importlib.import_module("lib.llm_client")
         presets = llm_client.list_provider_presets()
     file_config = _load_llm_config()
@@ -5448,7 +5553,7 @@ def llm_presets():
 
 @app.post("/api/extract")
 def api_extract():
-    _reload_agent_modules()
+    _prepare_agent()
     body = request.get_json(silent=True) or {}
     raw_text = str(body.get("raw_text", "")).strip()
     # 兼容：extract_mode=token 时走令牌提取
@@ -5526,7 +5631,7 @@ def api_extract():
 @app.post("/api/extract-token")
 def api_extract_token():
     """令牌智能提取：多行杂乱输入 → 令牌名\\t分组\\t模型列表。"""
-    _reload_agent_modules()
+    _prepare_agent()
     body = request.get_json(silent=True) or {}
     raw_text = str(body.get("raw_text", "")).strip()
     result = extract_tokens(raw_text)
@@ -5801,22 +5906,19 @@ def _load_agent_job_deps(project_dir: Path = NEW_DIR, *, user_id: int | None = N
     """返回按次重载的 agent/batch 调用包装，避免后台线程执行时 lib 被其它请求替换。"""
 
     def extract_fn(raw_text: str, *, use_llm: bool = True, llm_config: dict | None = None):
-        with _LIB_LOCK:
-            _pin_lib_root(AGENT_DIR)
+        with _LIB_MODE_GUARD.shared("agent", ensure_fn=_ensure_agent_loaded):
             mod = importlib.import_module("lib.channel_extractor")
             return mod.extract_channels(raw_text, use_llm=use_llm, llm_config=llm_config)
 
     def plan_fn(context, **kwargs):
-        with _LIB_LOCK:
-            _pin_lib_root(AGENT_DIR)
+        with _LIB_MODE_GUARD.shared("agent", ensure_fn=_ensure_agent_loaded):
             mod = importlib.import_module("lib.pipeline_llm")
             return mod.plan_pipeline(context, **kwargs)
 
     def _batch_get(name: str):
         def _call(*args, **kwargs):
-            with _LIB_LOCK:
-                snap = _load_batch_modules()
-                op = snap[name]
+            with _LIB_MODE_GUARD.shared("batch", ensure_fn=_ensure_batch_loaded):
+                op = BATCH[name]
                 if callable(op):
                     return op(*args, **kwargs)
                 return op
@@ -5825,7 +5927,7 @@ def _load_agent_job_deps(project_dir: Path = NEW_DIR, *, user_id: int | None = N
 
     def _agent_locked_op(fn):
         def _call(project_dir):
-            with _LIB_LOCK:
+            with _LIB_MODE_GUARD.shared("batch", ensure_fn=_ensure_batch_loaded):
                 return fn(project_dir)
 
         return _call
@@ -6679,7 +6781,7 @@ def logs_export_file(filename: str):
 
 @app.get("/api/data-summary/info")
 def data_summary_info():
-    _reload_batch_modules()
+    _ensure_batch()
     excel_path = BATCH["latest_excel_path"](_workspace_dir())
     exists = bool(excel_path and excel_path.exists())
     summary = BATCH["summary_workbook_stats"](excel_path) if exists else None
@@ -6714,7 +6816,7 @@ def data_summary_info():
 @app.post("/api/data-summary/inspect-auth")
 def data_summary_inspect_auth():
     """采集前审查各站是否需要登录两步验证（不带验证码试登录）。"""
-    _reload_batch_modules()
+    _ensure_batch()
     body = request.get_json(silent=True) or {}
     sites = _batch_parse_sites(body.get("sites") or [])
     if not sites:
@@ -6739,7 +6841,7 @@ def data_summary_inspect_auth():
 
 @app.post("/api/data-summary/collect")
 def data_summary_collect():
-    _reload_batch_modules()
+    _ensure_batch()
     body = request.get_json(silent=True) or {}
     sites = _batch_parse_sites(body.get("sites") or [])
     if not sites:
@@ -6812,7 +6914,7 @@ def data_summary_collect():
 @app.post("/api/data-summary/finalize")
 def data_summary_finalize():
     """分站采集结束后，把 .part.xlsx 发布为正式文件，之后「下载 Excel」才指向它。"""
-    _reload_batch_modules()
+    _ensure_batch()
     body = request.get_json(silent=True) or {}
     raw = str(body.get("path") or body.get("file") or body.get("output_path") or "").strip()
     if not raw:
@@ -6842,7 +6944,7 @@ def data_summary_finalize():
 @app.post("/api/data-summary/fill-keys")
 def data_summary_fill_keys():
     """补全渠道、令牌及近一月活跃，保留密钥列但不拉取密钥。"""
-    _reload_batch_modules()
+    _ensure_batch()
     body = request.get_json(silent=True) or {}
     sites = _batch_parse_sites(body.get("sites") or [])
     if len(sites) != 1:
@@ -6872,7 +6974,7 @@ def data_summary_fill_keys():
 
 @app.get("/api/data-summary/download")
 def data_summary_download():
-    _reload_batch_modules()
+    _ensure_batch()
     try:
         excel_path = _excel_query_path(
             "file",
@@ -7593,7 +7695,7 @@ def channel_balance_query():
     raw_sites = body.get("sites")
     try:
         if isinstance(raw_sites, list) and raw_sites:
-            _reload_batch_modules()
+            _ensure_batch()
             sites = _batch_parse_sites(raw_sites)
             if not sites:
                 return jsonify({"success": False, "message": "请至少填写一个有效站点地址"}), 400
