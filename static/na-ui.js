@@ -4,6 +4,13 @@
 (function (global) {
   const FLOW_KEY = "na_flow_progress";
   const ONBOARD_KEY = "na_onboarding_dismissed";
+  const ACTION_LOCK_HOLD_MS = 900;
+  const ACTION_LOCK_SETTLE_MS = 220;
+  const ACTION_LOCK_MAX_MS = 10 * 60 * 1000;
+  let actionLock = null;
+  let actionLockReleaseTimer = null;
+  let actionLockSafetyTimer = null;
+  let actionLockSerial = 0;
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -39,6 +46,197 @@
       el.style.transition = "0.3s ease";
       setTimeout(() => el.remove(), 320);
     }, ms);
+  }
+
+  function ensureActionLockStyles() {
+    if (document.getElementById("na-action-lock-style")) return;
+    const style = document.createElement("style");
+    style.id = "na-action-lock-style";
+    style.textContent = `
+      html.na-action-locked body :is(
+        button,
+        input[type="button"],
+        input[type="submit"],
+        [role="button"],
+        a.na-btn,
+        a.btn,
+        .na-ws-card
+      ):not([disabled]):not([aria-disabled="true"]):not(.na-download-cancel):not([data-na-terminal]):not([data-na-cancel]):not([data-na-close]):not([data-na-back]):not([data-na-reset]):not([data-close-dialog]):not([data-bs-dismiss]):not([data-dismiss]):not(.na-modal-close):not(.modal-close):not(.na-dialog-close):not([role="tab"]):not(.na-theme-toggle):not([data-na-theme-toggle]) {
+        opacity: 0.55 !important;
+        cursor: not-allowed !important;
+        filter: saturate(0.45) !important;
+      }
+      html.na-action-locked body :is(
+        button,
+        input[type="button"],
+        input[type="submit"],
+        [role="button"],
+        a.na-btn,
+        a.btn,
+        .na-ws-card
+      )[data-na-terminal],
+      html.na-action-locked body .na-download-cancel {
+        opacity: 1 !important;
+        cursor: pointer !important;
+        filter: none !important;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function clearActionLockReleaseTimer() {
+    if (actionLockReleaseTimer) {
+      clearTimeout(actionLockReleaseTimer);
+      actionLockReleaseTimer = null;
+    }
+  }
+
+  function clearActionLockSafetyTimer() {
+    if (actionLockSafetyTimer) {
+      clearTimeout(actionLockSafetyTimer);
+      actionLockSafetyTimer = null;
+    }
+  }
+
+  function applyActionLockVisual() {
+    const locked = Boolean(actionLock);
+    document.documentElement.classList.toggle("na-action-locked", locked);
+    if (locked) document.documentElement.setAttribute("aria-busy", "true");
+    else document.documentElement.removeAttribute("aria-busy");
+  }
+
+  function scheduleActionLockRelease(delay) {
+    clearActionLockReleaseTimer();
+    if (!actionLock || actionLock.pending > 0) return;
+    actionLockReleaseTimer = setTimeout(() => releaseActionLock(false), delay);
+  }
+
+  function resetActionLockSafetyTimer() {
+    clearActionLockSafetyTimer();
+    if (!actionLock) return;
+    actionLockSafetyTimer = setTimeout(() => releaseActionLock(true), ACTION_LOCK_MAX_MS);
+  }
+
+  function beginActionLock(trigger, opts = {}) {
+    const holdMs = Number.isFinite(Number(opts.holdMs)) ? Number(opts.holdMs) : ACTION_LOCK_HOLD_MS;
+    if (!actionLock) {
+      actionLock = {
+        token: ++actionLockSerial,
+        trigger: trigger || null,
+        pending: 0,
+        holdMs: Math.max(0, holdMs),
+      };
+    }
+    applyActionLockVisual();
+    resetActionLockSafetyTimer();
+    clearActionLockReleaseTimer();
+    scheduleActionLockRelease(actionLock.holdMs);
+    return actionLock;
+  }
+
+  function releaseActionLock(force = false) {
+    if (!actionLock) return false;
+    if (!force && actionLock.pending > 0) return false;
+    clearActionLockReleaseTimer();
+    clearActionLockSafetyTimer();
+    actionLock = null;
+    applyActionLockVisual();
+    return true;
+  }
+
+  function holdActionLock(token) {
+    if (!actionLock || actionLock.token !== token) return;
+    clearActionLockReleaseTimer();
+    resetActionLockSafetyTimer();
+  }
+
+  function isTerminalControl(el) {
+    if (!el) return false;
+    if (el.getAttribute("data-na-terminal") === "true") return true;
+    if (el.hasAttribute("data-na-cancel")
+      || el.hasAttribute("data-na-close")
+      || el.hasAttribute("data-na-back")
+      || el.hasAttribute("data-na-reset")) return true;
+    if (el.matches(".na-download-cancel, [data-na-download-cancel], [data-close-dialog], [data-bs-dismiss], [data-dismiss], .na-modal-close, .modal-close, .na-dialog-close")) return true;
+    if (el.getAttribute("role") === "tab") return true;
+    if (el.matches(".na-theme-toggle, [data-na-theme-toggle]")) return true;
+    const label = (el.getAttribute("aria-label") || el.textContent || "").trim();
+    return /^(取消|关闭|返回|重置|停止|终止|取消下载|正在取消…)$/.test(label);
+  }
+
+  function isProtectedActionControl(el) {
+    if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return false;
+    if (el.closest("fieldset:disabled")) return false;
+    return el.matches("button, input[type='button'], input[type='submit'], [role='button'], a.na-btn, a.btn, .na-ws-card");
+  }
+
+  function handleActionClick(event) {
+    if (event.defaultPrevented && event.target?.closest?.(".na-download-cancel, [data-na-terminal]")) return;
+    const target = event.target?.closest
+      ? event.target.closest("button, input[type='button'], input[type='submit'], [role='button'], a.na-btn, a.btn, .na-ws-card")
+      : null;
+    if (!target || !isProtectedActionControl(target) || isTerminalControl(target)) return;
+    if (actionLock) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      toast("上一个操作还在处理中，请稍候或先取消", "warning", 2600);
+      return;
+    }
+    beginActionLock(target);
+  }
+
+  function installFetchTracker() {
+    if (!global.fetch || global.__naActionFetchWrapped) return;
+    const nativeFetch = global.fetch.bind(global);
+    global.fetch = function trackedFetch(...args) {
+      const token = actionLock?.token;
+      let tracked = false;
+      if (token) {
+        tracked = true;
+        actionLock.pending += 1;
+        clearActionLockReleaseTimer();
+      }
+      const settle = () => {
+        if (!tracked) return;
+        if (!actionLock || actionLock.token !== token) return;
+        actionLock.pending = Math.max(0, actionLock.pending - 1);
+        scheduleActionLockRelease(ACTION_LOCK_SETTLE_MS);
+      };
+      let promise;
+      try {
+        promise = nativeFetch(...args);
+      } catch (error) {
+        settle();
+        throw error;
+      }
+      if (promise && typeof promise.finally === "function") promise.finally(settle);
+      else if (promise && typeof promise.then === "function") promise.then(settle, settle);
+      return promise;
+    };
+    global.__naActionFetchWrapped = true;
+  }
+
+  function initActionMutex() {
+    ensureActionLockStyles();
+    installFetchTracker();
+    if (global.__naActionMutexBound) return;
+    global.__naActionMutexBound = true;
+    document.addEventListener("click", handleActionClick, true);
+  }
+
+  async function withActionLock(fn, opts = {}) {
+    if (typeof fn !== "function") throw new TypeError("withActionLock 需要一个异步函数");
+    const created = !actionLock;
+    const lock = beginActionLock(opts.trigger || document.activeElement, opts);
+    try {
+      return await fn();
+    } finally {
+      if (created) releaseActionLock(true);
+      else {
+        holdActionLock(lock.token);
+        scheduleActionLockRelease(ACTION_LOCK_SETTLE_MS);
+      }
+    }
   }
 
   function showBanner(id, msg, type = "info") {
@@ -225,6 +423,8 @@
     const cancelButton = trigger ? ensureDownloadCancelButton(trigger) : null;
     const triggerWasDisabled = trigger?.disabled;
     const cancelLabel = opts.cancelLabel || "取消";
+    const lock = beginActionLock(trigger, { holdMs: 0 });
+    holdActionLock(lock.token);
     let finished = false;
     const finish = () => {
       if (finished) return;
@@ -242,6 +442,7 @@
         cancelButton.setAttribute("aria-label", "取消下载");
         cancelButton.onclick = null;
       }
+      if (actionLock && actionLock.token === lock.token) releaseActionLock(true);
     };
     if (trigger) trigger.disabled = true;
     if (cancelButton) {
@@ -288,6 +489,9 @@
     const signal = operation?.signal || controller.signal;
     const cancelButton = !operation && trigger ? ensureDownloadCancelButton(trigger) : null;
     const triggerWasDisabled = trigger?.disabled;
+    const lock = operation ? actionLock : beginActionLock(trigger, { holdMs: 0 });
+    if (lock) holdActionLock(lock.token);
+    const ownsLock = !operation && lock;
     if (!operation && trigger) trigger.disabled = true;
     if (cancelButton) {
       cancelButton.hidden = false;
@@ -331,6 +535,7 @@
         cancelButton.textContent = "取消下载";
         cancelButton.onclick = null;
       }
+      if (ownsLock && actionLock && actionLock.token === lock.token) releaseActionLock(true);
     }
   }
 
@@ -398,5 +603,11 @@
     initArtifactBridge,
     broadcastToFrames,
     ARTIFACTS_MSG,
+    initActionMutex,
+    withActionLock,
+    beginActionLock,
+    releaseActionLock,
+    isActionLocked: () => Boolean(actionLock),
   };
+  initActionMutex();
 })(window);
