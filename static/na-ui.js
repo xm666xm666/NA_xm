@@ -7,9 +7,8 @@
   const ACTION_LOCK_HOLD_MS = 900;
   const ACTION_LOCK_SETTLE_MS = 220;
   const ACTION_LOCK_MAX_MS = 10 * 60 * 1000;
-  let actionLock = null;
-  let actionLockReleaseTimer = null;
-  let actionLockSafetyTimer = null;
+  const actionLocks = new Map();
+  let lastActionLock = null;
   let actionLockSerial = 0;
 
   function escapeHtml(value) {
@@ -49,11 +48,20 @@
   }
 
   function ensureActionLockStyles() {
-    if (document.getElementById("na-action-lock-style")) return;
+    if (!document.getElementById || document.getElementById("na-action-lock-style")) return;
     const style = document.createElement("style");
     style.id = "na-action-lock-style";
     style.textContent = `
       html.na-action-locked body :is(
+        button,
+        input[type="button"],
+        input[type="submit"],
+        [role="button"],
+        a.na-btn,
+        a.btn,
+        .na-ws-card
+      ):not([disabled]):not([aria-disabled="true"]):not(.na-download-cancel):not([data-na-terminal]):not([data-na-cancel]):not([data-na-close]):not([data-na-back]):not([data-na-reset]):not([data-close-dialog]):not([data-bs-dismiss]):not([data-dismiss]):not(.na-modal-close):not(.modal-close):not(.na-dialog-close):not([role="tab"]):not(.na-theme-toggle):not([data-na-theme-toggle]),
+      .na-view.na-action-locked :is(
         button,
         input[type="button"],
         input[type="submit"],
@@ -75,79 +83,125 @@
         a.btn,
         .na-ws-card
       )[data-na-terminal],
-      html.na-action-locked body .na-download-cancel {
+      .na-view.na-action-locked :is(
+        button,
+        input[type="button"],
+        input[type="submit"],
+        [role="button"],
+        a.na-btn,
+        a.btn,
+        .na-ws-card
+      )[data-na-terminal],
+      html.na-action-locked body .na-download-cancel,
+      .na-view.na-action-locked .na-download-cancel {
         opacity: 1 !important;
         cursor: pointer !important;
         filter: none !important;
       }
     `;
-    (document.head || document.documentElement).appendChild(style);
+    const styleParent = document.head || document.documentElement;
+    if (styleParent?.appendChild) styleParent.appendChild(style);
   }
 
-  function clearActionLockReleaseTimer() {
-    if (actionLockReleaseTimer) {
-      clearTimeout(actionLockReleaseTimer);
-      actionLockReleaseTimer = null;
+  function normalizeLockScope(scope) {
+    const value = String(scope || "global").trim().replace(/\s+/g, "-");
+    return value || "global";
+  }
+
+  function resolveLockScope(target, opts = {}) {
+    if (opts.scope || opts.key) return normalizeLockScope(opts.scope || opts.key);
+    if (typeof target?.closest === "function") {
+      const scoped = target.closest("[data-na-lock-scope]");
+      if (scoped?.dataset?.naLockScope) return normalizeLockScope(scoped.dataset.naLockScope);
+      const view = target.closest(".na-view");
+      if (view?.id) return view.id;
+    }
+    return "global";
+  }
+
+  function lockScopeRoot(scope) {
+    if (scope !== "global" && document.querySelector) {
+      const safeScope = scope.replace(/["\\]/g, "");
+      const root = document.querySelector(`[data-na-lock-scope="${safeScope}"], #${safeScope}`);
+      if (root) return root;
+    }
+    return document.documentElement || null;
+  }
+
+  function applyActionLockVisual(scope) {
+    const root = lockScopeRoot(scope);
+    if (!root?.classList) return;
+    const locked = actionLocks.has(scope);
+    root.classList.toggle("na-action-locked", locked);
+    if (locked) root.setAttribute?.("aria-busy", "true");
+    else root.removeAttribute?.("aria-busy");
+  }
+
+  function clearLockReleaseTimer(lock) {
+    if (lock.releaseTimer) {
+      clearTimeout(lock.releaseTimer);
+      lock.releaseTimer = null;
     }
   }
 
-  function clearActionLockSafetyTimer() {
-    if (actionLockSafetyTimer) {
-      clearTimeout(actionLockSafetyTimer);
-      actionLockSafetyTimer = null;
+  function clearLockSafetyTimer(lock) {
+    if (lock.safetyTimer) {
+      clearTimeout(lock.safetyTimer);
+      lock.safetyTimer = null;
     }
   }
 
-  function applyActionLockVisual() {
-    const locked = Boolean(actionLock);
-    document.documentElement.classList.toggle("na-action-locked", locked);
-    if (locked) document.documentElement.setAttribute("aria-busy", "true");
-    else document.documentElement.removeAttribute("aria-busy");
+  function scheduleActionLockRelease(lock, delay) {
+    clearLockReleaseTimer(lock);
+    if (!lock || lock.pending > 0) return;
+    lock.releaseTimer = setTimeout(() => releaseLock(lock, false), delay);
   }
 
-  function scheduleActionLockRelease(delay) {
-    clearActionLockReleaseTimer();
-    if (!actionLock || actionLock.pending > 0) return;
-    actionLockReleaseTimer = setTimeout(() => releaseActionLock(false), delay);
-  }
-
-  function resetActionLockSafetyTimer() {
-    clearActionLockSafetyTimer();
-    if (!actionLock) return;
-    actionLockSafetyTimer = setTimeout(() => releaseActionLock(true), ACTION_LOCK_MAX_MS);
+  function resetActionLockSafetyTimer(lock) {
+    clearLockSafetyTimer(lock);
+    if (!lock) return;
+    lock.safetyTimer = setTimeout(() => releaseLock(lock, true), ACTION_LOCK_MAX_MS);
   }
 
   function beginActionLock(trigger, opts = {}) {
+    const scope = resolveLockScope(trigger, opts);
     const holdMs = Number.isFinite(Number(opts.holdMs)) ? Number(opts.holdMs) : ACTION_LOCK_HOLD_MS;
-    if (!actionLock) {
-      actionLock = {
+    let lock = actionLocks.get(scope);
+    if (!lock) {
+      lock = {
+        scope,
         token: ++actionLockSerial,
         trigger: trigger || null,
         pending: 0,
         holdMs: Math.max(0, holdMs),
+        releaseTimer: null,
+        safetyTimer: null,
       };
+      actionLocks.set(scope, lock);
     }
-    applyActionLockVisual();
-    resetActionLockSafetyTimer();
-    clearActionLockReleaseTimer();
-    scheduleActionLockRelease(actionLock.holdMs);
-    return actionLock;
+    lastActionLock = lock;
+    applyActionLockVisual(scope);
+    resetActionLockSafetyTimer(lock);
+    clearLockReleaseTimer(lock);
+    scheduleActionLockRelease(lock, lock.holdMs);
+    return lock;
   }
 
-  function releaseActionLock(force = false) {
-    if (!actionLock) return false;
-    if (!force && actionLock.pending > 0) return false;
-    clearActionLockReleaseTimer();
-    clearActionLockSafetyTimer();
-    actionLock = null;
-    applyActionLockVisual();
+  function releaseLock(lock, force = false) {
+    if (!lock || !actionLocks.has(lock.scope)) return false;
+    if (!force && lock.pending > 0) return false;
+    clearLockReleaseTimer(lock);
+    clearLockSafetyTimer(lock);
+    actionLocks.delete(lock.scope);
+    if (lastActionLock === lock) lastActionLock = null;
+    applyActionLockVisual(lock.scope);
     return true;
   }
 
-  function holdActionLock(token) {
-    if (!actionLock || actionLock.token !== token) return;
-    clearActionLockReleaseTimer();
-    resetActionLockSafetyTimer();
+  function holdActionLock(lock) {
+    if (!lock || !actionLocks.has(lock.scope)) return;
+    clearLockReleaseTimer(lock);
+    resetActionLockSafetyTimer(lock);
   }
 
   function isTerminalControl(el) {
@@ -176,7 +230,8 @@
       ? event.target.closest("button, input[type='button'], input[type='submit'], [role='button'], a.na-btn, a.btn, .na-ws-card")
       : null;
     if (!target || !isProtectedActionControl(target) || isTerminalControl(target)) return;
-    if (actionLock) {
+    const scope = resolveLockScope(target);
+    if (actionLocks.has(scope)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       toast("上一个操作还在处理中，请稍候或先取消", "warning", 2600);
@@ -189,18 +244,29 @@
     if (!global.fetch || global.__naActionFetchWrapped) return;
     const nativeFetch = global.fetch.bind(global);
     global.fetch = function trackedFetch(...args) {
-      const token = actionLock?.token;
+      const options = args[1] && typeof args[1] === "object" ? args[1] : {};
+      const explicitScope = options.__naActionScope ? normalizeLockScope(options.__naActionScope) : null;
+      const lock = explicitScope
+        ? actionLocks.get(explicitScope)
+        : (lastActionLock && actionLocks.has(lastActionLock.scope) ? lastActionLock : null);
       let tracked = false;
-      if (token) {
+      if (lock) {
         tracked = true;
-        actionLock.pending += 1;
-        clearActionLockReleaseTimer();
+        lock.pending += 1;
+        clearLockReleaseTimer(lock);
+        const fetchArgs = args.slice();
+        if (fetchArgs[1] && typeof fetchArgs[1] === "object") {
+          const cleanOptions = { ...fetchArgs[1] };
+          delete cleanOptions.__naActionScope;
+          fetchArgs[1] = cleanOptions;
+        }
+        args = fetchArgs;
       }
       const settle = () => {
         if (!tracked) return;
-        if (!actionLock || actionLock.token !== token) return;
-        actionLock.pending = Math.max(0, actionLock.pending - 1);
-        scheduleActionLockRelease(ACTION_LOCK_SETTLE_MS);
+        if (!lock || !actionLocks.has(lock.scope)) return;
+        lock.pending = Math.max(0, lock.pending - 1);
+        scheduleActionLockRelease(lock, ACTION_LOCK_SETTLE_MS);
       };
       let promise;
       try {
@@ -221,22 +287,35 @@
     installFetchTracker();
     if (global.__naActionMutexBound) return;
     global.__naActionMutexBound = true;
-    document.addEventListener("click", handleActionClick, true);
+    if (document.addEventListener) document.addEventListener("click", handleActionClick, true);
   }
 
   async function withActionLock(fn, opts = {}) {
     if (typeof fn !== "function") throw new TypeError("withActionLock 需要一个异步函数");
-    const created = !actionLock;
+    const scope = resolveLockScope(opts.trigger || document.activeElement, opts);
+    const created = !actionLocks.has(scope);
     const lock = beginActionLock(opts.trigger || document.activeElement, opts);
     try {
       return await fn();
     } finally {
-      if (created) releaseActionLock(true);
+      if (created) releaseLock(lock, true);
       else {
-        holdActionLock(lock.token);
-        scheduleActionLockRelease(ACTION_LOCK_SETTLE_MS);
+        holdActionLock(lock);
+        scheduleActionLockRelease(lock, ACTION_LOCK_SETTLE_MS);
       }
     }
+  }
+
+  function releaseActionLock(targetOrForce = false) {
+    if (typeof targetOrForce === "boolean") {
+      const lock = lastActionLock || Array.from(actionLocks.values()).pop();
+      return lock ? releaseLock(lock, targetOrForce) : false;
+    }
+    if (typeof targetOrForce === "string") {
+      const lock = actionLocks.get(normalizeLockScope(targetOrForce));
+      return lock ? releaseLock(lock, false) : false;
+    }
+    return targetOrForce ? releaseLock(targetOrForce, false) : false;
   }
 
   function showBanner(id, msg, type = "info") {
@@ -423,8 +502,8 @@
     const cancelButton = trigger ? ensureDownloadCancelButton(trigger) : null;
     const triggerWasDisabled = trigger?.disabled;
     const cancelLabel = opts.cancelLabel || "取消";
-    const lock = beginActionLock(trigger, { holdMs: 0 });
-    holdActionLock(lock.token);
+    const lock = beginActionLock(trigger, { ...opts, holdMs: 0 });
+    holdActionLock(lock);
     let finished = false;
     const finish = () => {
       if (finished) return;
@@ -442,7 +521,7 @@
         cancelButton.setAttribute("aria-label", "取消下载");
         cancelButton.onclick = null;
       }
-      if (actionLock && actionLock.token === lock.token) releaseActionLock(true);
+      releaseLock(lock, true);
     };
     if (trigger) trigger.disabled = true;
     if (cancelButton) {
@@ -467,17 +546,19 @@
       async fetch(url, options = {}) {
         throwIfCancelled();
         try {
-          return await fetch(url, { ...options, signal: controller.signal });
+          return await fetch(url, { ...options, signal: controller.signal, __naActionScope: lock.scope });
         } catch (error) {
           throwIfCancelled();
           throw error;
         }
       },
       finish,
+      scope: lock.scope,
     };
   }
 
   async function downloadUrl(url, fallbackName, opts) {
+    opts = opts || {};
     if (opts && opts.confirmSecrets) {
       const ok = window.confirm("该文件可能含密钥。确认下载到本机？明文下载是显式、可审计的动作。");
       if (!ok) throw downloadCancelledError();
@@ -489,9 +570,11 @@
     const signal = operation?.signal || controller.signal;
     const cancelButton = !operation && trigger ? ensureDownloadCancelButton(trigger) : null;
     const triggerWasDisabled = trigger?.disabled;
-    const lock = operation ? actionLock : beginActionLock(trigger, { holdMs: 0 });
-    if (lock) holdActionLock(lock.token);
+    const operationLock = operation?.scope && actionLocks.get(operation.scope);
+    const lock = operation ? operationLock : beginActionLock(trigger, { ...(opts || {}), holdMs: 0 });
+    if (lock) holdActionLock(lock);
     const ownsLock = !operation && lock;
+    const scope = lock?.scope || resolveLockScope(trigger, opts);
     if (!operation && trigger) trigger.disabled = true;
     if (cancelButton) {
       cancelButton.hidden = false;
@@ -503,7 +586,7 @@
       };
     }
     try {
-      const resp = await fetch(url, { signal });
+      const resp = await fetch(url, { signal, __naActionScope: scope });
       const ctype = (resp.headers.get("Content-Type") || "").toLowerCase();
       if (!resp.ok || ctype.includes("application/json")) {
         const data = await resp.json().catch(() => ({}));
@@ -535,7 +618,7 @@
         cancelButton.textContent = "取消下载";
         cancelButton.onclick = null;
       }
-      if (ownsLock && actionLock && actionLock.token === lock.token) releaseActionLock(true);
+      if (ownsLock) releaseLock(lock, true);
     }
   }
 
@@ -607,7 +690,7 @@
     withActionLock,
     beginActionLock,
     releaseActionLock,
-    isActionLocked: () => Boolean(actionLock),
+    isActionLocked: () => actionLocks.size > 0,
   };
   initActionMutex();
 })(window);

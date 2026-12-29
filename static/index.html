@@ -589,13 +589,47 @@
     let extractMode = "channel";
     let updateExtractArmed = false;
     let lastExtractForUpdate = false;
+    let extractRequestSeq = 0;
     const LLM_STORAGE_KEY = "na_agent_llm_config";
     const EXTRACT_MODE_KEY = "na_extract_mode";
+
+    function defaultExtractOutput(mode) {
+      return mode === "token"
+        ? "（提取后将显示可粘贴的令牌行，多条按行分隔）"
+        : "（提取后将显示可粘贴的渠道行，多条按行分隔）";
+    }
+
+    function createExtractModeState(mode) {
+      return {
+        raw: "",
+        items: [],
+        output: defaultExtractOutput(mode),
+        hasData: false,
+        metaHtml: "",
+        updateArmed: false,
+        lastForUpdate: false,
+        bannerText: "",
+        bannerType: "info",
+        bannerVisible: false,
+        logs: [],
+        running: false,
+      };
+    }
+
+    const extractModeCache = {
+      channel: createExtractModeState("channel"),
+      token: createExtractModeState("token"),
+    };
+
+    function currentExtractState() {
+      return extractModeCache[extractMode];
+    }
 
     function isTokenMode() { return extractMode === "token"; }
 
     function setUpdateExtractArmed(on, { silent = false } = {}) {
       updateExtractArmed = Boolean(on) && !isTokenMode();
+      currentExtractState().updateArmed = updateExtractArmed;
       const btn = $("btnExtractUpdate");
       if (btn) {
         btn.hidden = isTokenMode();
@@ -615,8 +649,10 @@
       }
     }
 
-    function setExtractMode(mode, { clear = true } = {}) {
-      extractMode = mode === "token" ? "token" : "channel";
+    function setExtractMode(mode, { clear = false } = {}) {
+      const nextMode = mode === "token" ? "token" : "channel";
+      if (nextMode !== extractMode) snapshotExtractMode();
+      extractMode = nextMode;
       try { localStorage.setItem(EXTRACT_MODE_KEY, extractMode); } catch (_) {}
       document.querySelectorAll("#extractMode button").forEach((btn) => {
         const on = btn.dataset.mode === extractMode;
@@ -639,24 +675,16 @@
         ? "支持<strong>多条</strong>（空行分隔）。也可粘贴「令牌名（人名可分行）+ 渠道批量行」：自动识别分组与模型，输出 <code>令牌名-人名\\t分组\\t模型1,模型2</code>。"
         : "支持<strong>多条批量提取</strong>。火山：粘贴含 <code>ep-</code>；Azure：粘贴完整门户链接。自动升级请先点「<strong>更新</strong>」，再点「智能提取」。";
       if (clear) {
-        $("channelLine").textContent = token
-          ? "（提取后将显示可粘贴的令牌行，多条按行分隔）"
-          : "（提取后将显示可粘贴的渠道行，多条按行分隔）";
-        $("channelLine").classList.remove("has-data");
-        $("rawInput").value = "";
-        renderItems([]);
-        $("btnCopy").disabled = true;
-        $("btnApplyBatch").disabled = true;
-        $("meta").innerHTML = "";
-        NAUi.hideBanner("userBanner");
-        lastExtractForUpdate = false;
-        setUpdateExtractArmed(false, { silent: true });
+        resetExtractModeState();
+      } else {
+        restoreExtractMode();
       }
       $("btnCopy").textContent = token ? "复制令牌行" : "复制渠道行";
       $("btnApplyBatch").textContent = token ? "填入令牌管理 →" : "填入批量配置 →";
       $("llmAdvanced").hidden = token;
       const updateBtn = $("btnExtractUpdate");
       if (updateBtn) updateBtn.hidden = token;
+      setUpdateExtractArmed(updateExtractArmed, { silent: true });
       refreshApplyUpdateBtn();
     }
 
@@ -1693,21 +1721,38 @@
       setExtractMode("channel", { clear: false });
     }
 
-    function addLog(msg, cls = "") {
+    function addLog(msg, cls = "", mode = extractMode) {
+      const state = extractModeCache[mode] || extractModeCache[extractMode];
+      state.logs.push({ msg, cls, time: new Date().toLocaleTimeString() });
+      if (mode !== extractMode) return;
       const div = document.createElement("div");
       if (cls) div.className = cls;
       div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
       logEl.prepend(div);
     }
 
-    function renderItems(items) {
+    function renderModeLogs(mode = extractMode) {
+      const state = extractModeCache[mode] || extractModeCache[extractMode];
+      logEl.innerHTML = "";
+      [...state.logs].reverse().forEach((entry) => {
+        const div = document.createElement("div");
+        if (entry.cls) div.className = entry.cls;
+        div.textContent = `[${entry.time}] ${entry.msg}`;
+        logEl.appendChild(div);
+      });
+    }
+
+    function renderItems(items, mode = extractMode) {
+      const state = extractModeCache[mode] || extractModeCache[extractMode];
+      state.items = Array.isArray(items) ? items.slice() : [];
+      if (mode !== extractMode) return;
       const container = $("itemList");
       container.innerHTML = "";
-      if (!items || !items.length) {
+      if (!state.items.length) {
         container.innerHTML = `<div class="na-empty" id="emptyResults"><div class="na-empty-icon"><svg viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7l1-7z" stroke="currentColor" fill="none" stroke-width="1.6"/></svg></div><div class="na-empty-title">尚无提取结果</div><div class="na-empty-desc">粘贴左侧内容并点击「智能提取」</div></div>`;
         return;
       }
-      items.forEach((item, idx) => {
+      state.items.forEach((item, idx) => {
         const card = document.createElement("div");
         card.className = "na-result-card" + (item.success ? "" : " fail");
         card.style.animationDelay = `${idx * 0.05}s`;
@@ -1718,6 +1763,55 @@
         card.innerHTML = `<div class="na-result-head"><h3>#${escapeHtml(item.index)} ${escapeHtml(title)}</h3><span class="na-result-badge ${item.success ? "ok" : "fail"}">${item.success ? "成功" : "失败"}</span></div>${fieldHtml ? `<dl class="na-result-fields">${fieldHtml}</dl>` : ""}<div class="na-result-line">${escapeHtml(line)}</div>`;
         container.appendChild(card);
       });
+    }
+
+    function snapshotExtractMode() {
+      const state = currentExtractState();
+      state.raw = $("rawInput").value;
+      state.output = $("channelLine").textContent;
+      state.hasData = $("channelLine").classList.contains("has-data");
+      state.metaHtml = $("meta").innerHTML;
+      state.updateArmed = updateExtractArmed;
+      state.lastForUpdate = lastExtractForUpdate;
+      const banner = $("userBanner");
+      state.bannerText = banner.textContent || "";
+      state.bannerVisible = banner.classList.contains("visible");
+      state.bannerType = ["ok", "warn", "err", "info"].find((type) => banner.classList.contains(type)) || "info";
+    }
+
+    function renderExtractModeState() {
+      const state = currentExtractState();
+      $("rawInput").value = state.raw;
+      $("channelLine").textContent = state.output;
+      $("channelLine").classList.toggle("has-data", state.hasData);
+      $("meta").innerHTML = state.metaHtml;
+      $("btnCopy").disabled = !state.hasData;
+      $("btnApplyBatch").disabled = !state.hasData || state.lastForUpdate;
+      $("btnExtract").disabled = Boolean(extractModeCache.channel.running || extractModeCache.token.running);
+      updateExtractArmed = state.updateArmed;
+      lastExtractForUpdate = state.lastForUpdate;
+      if (state.bannerVisible && state.bannerText) NAUi.showBanner("userBanner", state.bannerText, state.bannerType);
+      else NAUi.hideBanner("userBanner");
+      renderItems(state.items);
+      renderModeLogs(extractMode);
+      refreshApplyUpdateBtn();
+    }
+
+    function refreshExtractRunningState() {
+      const btn = $("btnExtract");
+      if (btn) btn.disabled = Boolean(extractModeCache.channel.running || extractModeCache.token.running);
+    }
+
+    function restoreExtractMode() {
+      renderExtractModeState();
+    }
+
+    function resetExtractModeState() {
+      const state = currentExtractState();
+      Object.assign(state, createExtractModeState(extractMode), { running: false });
+      updateExtractArmed = false;
+      lastExtractForUpdate = false;
+      renderExtractModeState();
     }
 
     function getExtractedText() {
@@ -1891,68 +1985,102 @@
       addLog(msg, "ok");
     }
 
+    function buildExtractMetaHtml(data, token) {
+      const parts = [];
+      parts.push(`<span>模式: ${escapeHtml(data.mode || (token ? "token_rules" : "—"))}</span>`);
+      if (data.llm) {
+        const cls = data.llm.success ? "ok" : (data.llm.enabled ? "warn" : "");
+        parts.push(`<span class="${cls}">${escapeHtml(formatLlmStatus(data.llm))}</span>`);
+      }
+      parts.push(`<span class="${data.success ? "ok" : "warn"}">条数: ${Number(data.count) || 0}</span>`);
+      [...(data.warnings || []), ...(data.llm?.errors || [])].forEach((w) => {
+        parts.push(`<span class="warn">${escapeHtml(w)}</span>`);
+      });
+      return parts.join("");
+    }
+
+    function applyExtractResult(mode, data, options) {
+      const state = extractModeCache[mode];
+      const token = mode === "token";
+      const output = data.token_lines || data.channel_lines || data.token_line || data.channel_line || data.message || "提取失败";
+      const hasOutput = !!(data.token_lines || data.channel_lines || data.token_line || data.channel_line);
+      const lastForUpdate = Boolean(options.forUpdate && data.success && hasOutput);
+      state.items = Array.isArray(data.items) ? data.items.slice() : [];
+      state.output = output;
+      state.hasData = hasOutput;
+      state.lastForUpdate = lastForUpdate;
+      state.metaHtml = buildExtractMetaHtml(data, token);
+      state.bannerVisible = true;
+      state.bannerText = data.success
+        ? (data.message || `提取成功，共 ${data.count ?? 0} 条`)
+        : (data.message || "提取失败");
+      state.bannerType = data.success ? (lastForUpdate ? "warn" : "ok") : "err";
+      state.running = false;
+      addLog(data.success ? state.bannerText : `请求失败: ${state.bannerText}`, data.success ? "ok" : "err", mode);
+
+      if (mode !== extractMode) {
+        NAUi.toast(token ? "令牌提取完成" : "渠道提取完成", "ok");
+        return;
+      }
+      lastExtractForUpdate = lastForUpdate;
+      renderExtractModeState();
+      if (data.success) {
+        NAUi.setFlowProgress({ step1: true, step2: false, step3: false });
+        NAUi.toast(
+          token
+            ? "令牌提取完成，可填入令牌管理"
+            : (lastForUpdate ? "更新提取完成，请点「填入更新原配置」" : "提取完成，可填入批量配置"),
+          "ok",
+        );
+      } else {
+        NAUi.setFlowProgress({ step1: false, step2: false, step3: false });
+      }
+    }
+
     async function extract() {
       const raw = $("rawInput").value.trim();
       if (!raw) { NAUi.showBanner("userBanner", "请先粘贴或选择示例内容", "warn"); return; }
-      const token = isTokenMode();
+      const requestMode = extractMode;
+      const token = requestMode === "token";
       const useLlm = !token && $("useLlm").checked;
       const llm = readLlmForm();
       if (useLlm) { const err = validateLlmConfig(llm); if (err) { NAUi.showBanner("userBanner", err, "warn"); return; } }
       const forUpdate = !token && updateExtractArmed;
-      $("btnExtract").disabled = true;
-      NAUi.showBanner(
-        "userBanner",
-        forUpdate ? "正在按更新原配置提取（不要求密钥）…" : (useLlm ? "正在提取（将调用 AI）…" : "正在提取…"),
-        "info",
-      );
-      addLog(forUpdate ? "正在更新提取…" : (useLlm ? "正在提取（将调用 AI）…" : (token ? "正在令牌提取…" : "正在提取…")));
+      const requestId = ++extractRequestSeq;
+      const state = extractModeCache[requestMode];
+      state.running = true;
+      renderExtractModeState();
+      const runningMessage = forUpdate ? "正在按更新原配置提取（不要求密钥）…" : (useLlm ? "正在提取（将调用 AI）…" : "正在提取…");
+      addLog(runningMessage, "", requestMode);
       try {
         if (!token) saveLlmConfig();
         const url = token ? "/api/extract-token" : "/api/extract";
         const body = token
           ? { raw_text: raw }
           : { raw_text: raw, for_update: forUpdate, use_llm: useLlm, llm_provider: llm.provider, llm_api_base: llm.api_base, llm_api_key: llm.api_key, llm_model: llm.model };
-        const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-        const data = await res.json();
-        renderItems(data.items || []);
-        const out = data.token_lines || data.channel_lines || data.token_line || data.channel_line || data.message || "提取失败";
-        $("channelLine").textContent = out;
-        const hasOutput = !!(data.token_lines || data.channel_lines || data.token_line || data.channel_line);
-        lastExtractForUpdate = Boolean(forUpdate && data.success && hasOutput);
-        $("channelLine").classList.toggle("has-data", hasOutput);
-        $("btnCopy").disabled = !hasOutput;
-        $("btnApplyBatch").disabled = !hasOutput || lastExtractForUpdate;
-        refreshApplyUpdateBtn();
-
-        $("meta").innerHTML = "";
-        const mode = document.createElement("span"); mode.textContent = `模式: ${data.mode || (token ? "token_rules" : "—")}`; $("meta").appendChild(mode);
-        if (data.llm) { const ai = document.createElement("span"); ai.className = data.llm.success ? "ok" : (data.llm.enabled ? "warn" : ""); ai.textContent = formatLlmStatus(data.llm); $("meta").appendChild(ai); }
-        const count = document.createElement("span"); count.className = data.success ? "ok" : "warn"; count.textContent = `条数: ${data.count ?? 0}`; $("meta").appendChild(count);
-        [...(data.warnings || []), ...(data.llm?.errors || [])].forEach((w) => { const s = document.createElement("span"); s.className = "warn"; s.textContent = w; $("meta").appendChild(s); });
-
-        if (data.success) {
-          NAUi.setFlowProgress({ step1: true, step2: false, step3: false });
-          NAUi.showBanner("userBanner", data.message || `提取成功，共 ${data.count ?? 0} 条`, lastExtractForUpdate ? "warn" : "ok");
-          NAUi.toast(
-            token
-              ? "令牌提取完成，可填入令牌管理"
-              : (lastExtractForUpdate ? "更新提取完成，请点「填入更新原配置」" : "提取完成，可填入批量配置"),
-            "ok",
-          );
-        } else {
-          lastExtractForUpdate = false;
-          refreshApplyUpdateBtn();
-          NAUi.setFlowProgress({ step1: false, step2: false, step3: false });
-          NAUi.showBanner("userBanner", data.message || "提取失败", "err");
-        }
-        addLog(data.message, data.success ? "ok" : "err");
+        const data = await NAUi.withActionLock(async () => {
+          const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+          return await res.json();
+        }, { scope: "viewAgent", trigger: $("btnExtract") });
+        if (requestId !== extractRequestSeq) return;
+        applyExtractResult(requestMode, data, { forUpdate, useLlm, token });
       } catch (e) {
-        lastExtractForUpdate = false;
-        refreshApplyUpdateBtn();
-        NAUi.setFlowProgress({ step1: false, step2: false, step3: false });
-        NAUi.showBanner("userBanner", "请求失败: " + e.message, "err");
-        addLog("请求失败: " + e.message, "err");
-      } finally { $("btnExtract").disabled = false; }
+        state.running = false;
+        state.lastForUpdate = false;
+        state.bannerVisible = true;
+        state.bannerText = "请求失败: " + e.message;
+        state.bannerType = "err";
+        addLog("请求失败: " + e.message, "err", requestMode);
+        if (requestMode === extractMode) {
+          lastExtractForUpdate = false;
+          renderExtractModeState();
+          NAUi.setFlowProgress({ step1: false, step2: false, step3: false });
+        }
+      } finally {
+        state.running = false;
+        if (requestMode === extractMode) renderExtractModeState();
+        else refreshExtractRunningState();
+      }
     }
 
     $("btnExtract").onclick = extract;
@@ -1961,19 +2089,8 @@
     $("btnApplyUpdate").onclick = applyToUpdate;
     $("rawInput").addEventListener("input", refreshApplyUpdateBtn);
     $("btnClear").onclick = () => {
-      $("rawInput").value = "";
-      $("channelLine").textContent = isTokenMode()
-        ? "（提取后将显示可粘贴的令牌行，多条按行分隔）"
-        : "（提取后将显示可粘贴的渠道行，多条按行分隔）";
-      $("channelLine").classList.remove("has-data");
-      renderItems([]);
-      $("btnCopy").disabled = true;
-      $("btnApplyBatch").disabled = true;
-      lastExtractForUpdate = false;
-      refreshApplyUpdateBtn();
-      $("meta").innerHTML = "";
+      resetExtractModeState();
       NAUi.setFlowProgress({ step1: false, step2: false, step3: false });
-      NAUi.hideBanner("userBanner");
     };
     $("btnCopy").onclick = async () => {
       const text = getExtractedText();
