@@ -12,7 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . ./
 RUN useradd --create-home --uid 10001 appuser \
     && chmod +x /app/docker/entrypoint.sh \
-    && mkdir -p /app/.cache /app/log /app/excel \
+    && mkdir -p /app/env /app/config /app/.cache /app/log /app/excel \
     && chown -R appuser:appuser /app
 
 USER appuser

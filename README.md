@@ -304,24 +304,27 @@ python app.py --no-browser     # 不自动打开浏览器
 
 ### Docker / Podman（Rocky Linux 8/9）
 
-生产部署使用三项容器服务：Web、**PostgreSQL 18**（`postgres:18`）和 **Redis 8**（`redis:8`）。数据库保存账户、恢复验证码哈希、审计记录及后续任务/产物元数据；Redis 只保存服务端会话。渠道、令牌及上游凭据仍按原有 `env/` 文件挂载，不会迁入账户数据库。
+生产部署使用三项容器服务：Web、**PostgreSQL 18**（`postgres:18`）和 **Redis 8**（`redis:8`）。数据库保存账户、恢复验证码哈希、审计记录及后续任务/产物元数据；Redis 只保存服务端会话。渠道、令牌及上游凭据仍按原有 `env/` 文件挂载，不会迁入账户数据库。`postgres:18` 官方镜像已把数据目录改为 `/var/lib/postgresql/18/docker` 并声明 `/var/lib/postgresql` 卷，因此 Compose 与 K8s 均挂载 `/var/lib/postgresql`，不要再挂旧路径 `/var/lib/postgresql/data`。
 
 1. 在 Rocky Linux 8 或 9 安装并启动 Docker Compose v2，或使用兼容 Compose 的 Podman 4+；主机无需安装 Python、PostgreSQL 或 Redis。
 2. 复制 `.env.example` 为 `.env`，逐项替换密码和密钥。`APP_SECRET_KEY`、`POSTGRES_PASSWORD`、`BOOTSTRAP_ADMIN_PASSWORD` 必填，且不能保留示例值。
-3. 确认 `env/sites.json` / `env/upstream.json` 已在服务器本地创建；这些文件不会进入镜像或 Git。
+3. 确认 `env/sites.json` / `env/upstream.json` 已在服务器本地创建；这些文件不会进入镜像或 Git。Compose 会以读写方式挂载 `./env`，普通用户新增的个人站点会写入 `env/users/<用户ID>/`；`/app/config`、`/app/log`、`/app/excel` 与 `/app/.cache` 分别使用命名卷持久化。
+4. 给 Web 容器使用的 UID `10001` 开放 `env/` 写权限，否则页面新增站点、拖拽排序等写操作会被拒绝。
 
 ```bash
+mkdir -p env
+sudo chown -R 10001:10001 env
 cp .env.example .env
-# 编辑 .env 后启动；Compose 文件已为 SELinux 主机的 bind mount 加 :Z 标签。
+# 编辑 .env 后启动；SELinux 主机的 env bind mount 已加 :Z 标签，命名卷无需该标签。
 docker compose up -d --build
 docker compose logs -f web
 ```
 
-Podman 环境可将最后两行替换为 `podman compose up -d --build`、`podman compose logs -f web`。服务就绪后访问 `http://服务器地址:8000/`；请由反向代理统一终止 TLS。数据库迁移由 Web 容器启动时执行。生产环境禁止使用 `docker compose down -v` / `podman compose down -v`，否则会删除 PostgreSQL 与 Redis 持久卷。
+Podman 环境可将 `docker compose` 两行替换为 `podman compose up -d --build`、`podman compose logs -f web`；rootless 模式若未把宿主 UID 映射为容器 UID `10001`，可执行 `podman unshare chown -R 10001:10001 env` 或按实际映射调整属主。构建前可先执行 `docker compose -f compose.yaml config --quiet` 校验 Compose 展开结果。服务就绪后访问 `http://服务器地址:8000/`；请由反向代理统一终止 TLS。数据库迁移由 Web 容器启动时执行。生产环境禁止使用 `docker compose down -v` / `podman compose down -v`，否则会删除 PostgreSQL 与 Redis 持久卷。
 
 ### Kubernetes
 
-`deploy/k8s/` 提供 PostgreSQL 18 / Redis 8 StatefulSet、Web Deployment、PVC、就绪/存活探针、Ingress 和 Kustomize 清单。先将两个 `ghcr.io/replace-me/na-xm:container` 镜像占位符换成实际镜像，并确认集群已有默认 StorageClass 和 NGINX Ingress Controller。
+`deploy/k8s/` 提供 PostgreSQL 18 / Redis 8 StatefulSet、Web Deployment、PVC、就绪/存活探针、Ingress 和 Kustomize 清单。Web Pod 挂载 `na-xm-env`、`na-xm-config`、`na-xm-excel`、`na-xm-log` 四个 RWO PVC，分别对应 `/app/env`、`/app/config`、`/app/excel`、`/app/log`；`Recreate` 更新策略可避免单副本与 RWO 存储冲突。先将两个 `ghcr.io/replace-me/na-xm:container` 镜像占位符换成实际镜像，并确认集群已有默认 StorageClass 和 NGINX Ingress Controller。
 
 ```bash
 # 机密文件只在部署机生成，绝不提交。
@@ -336,7 +339,9 @@ kubectl apply -f deploy/k8s/web.yaml
 kubectl apply -f deploy/k8s/ingress.yaml
 ```
 
-Web Pod 的 initContainer 会执行 `alembic upgrade head`，因此只有数据库可用后应用才会启动。生产集群请额外配置 PostgreSQL 备份、镜像仓库拉取凭据、TLS 证书和资源配额；示例 PVC 并不等同于备份策略。
+Web Pod 的 initContainer 会执行 `alembic upgrade head`，因此只有数据库可用后应用才会启动；ConfigMap 已设置 `RUN_MIGRATIONS=false`，避免主容器再次执行迁移。首次部署若需预置共享站点，可在 Web Pod 就绪后用 `kubectl cp env/sites.json <pod>:/app/env/sites.json` 导入，或由超管在页面创建。生产集群请额外配置 PostgreSQL 备份、镜像仓库拉取凭据、TLS 证书和资源配额；示例 PVC 并不等同于备份策略。
+
+仓库根目录的 `.github/workflows/container-ci.yml` 会在 `container` 分支推送和 Pull Request 时于 Ubuntu Runner 上执行 Linux 镜像构建、Compose 配置校验与 `kubectl kustomize` 校验；它只做验证、不自动推送镜像，正式发布仍需把构建产物推送到你的镜像仓库。
 
 ---
 
@@ -365,7 +370,7 @@ Web Pod 的 initContainer 会执行 `alembic upgrade head`，因此只有数据�
 - 数据汇总、渠道余额、使用日志、上游信息、上游账单、一表总览和智能分析的 Excel 按网站用户隔离，写入 `excel/users/<网站用户ID>/excel/`。同名文件不会互相覆盖，「最新文件」、产物列表和下载只读取当前账户目录；未登录的本地测试仍兼容原 `excel/`。升级前根目录中的共享历史文件不会自动分配给任何账户。
 - 智能体任务在后台显式使用任务创建人的目录，启动、确认、重试和同步执行均保持一致；产物下载同时校验任务归属和功能权限。使用日志导出任务也绑定创建人，其他账户不能查询或取消，超管可管理全部任务。
 - `env/sites.json`、`env/upstream.json` 是超管维护的共享底座；每位网站用户另有 `env/users/<网站用户ID>/sites.json` 与 `env/users/<网站用户ID>/upstream.json`，站点按 key 合并、上游按火山/Azure 厂商覆盖。卫生策略仍属整个部署实例的共享配置。共享站点及云凭据变更会影响本实例所有用户，应仅授权给受信任的管理人员。
-- Compose 使用 `na_excel` 持久卷保存全部用户产物；K8s 使用 `na-xm-excel` PVC，并采用 `Recreate` 更新策略避免单副本存储的滚动挂载冲突。备份时应包含整个 `excel/users/` 目录。
+- Compose 使用 `na_excel` 持久卷保存全部用户产物，并用 `na_config` 保存一表总览/表格预览的站点选择与清理策略；K8s 对应使用 `na-xm-excel`、`na-xm-config` PVC，并采用 `Recreate` 更新策略避免单副本存储的滚动挂载冲突。备份时应包含整个 `excel/users/` 目录、`env/` 与 `config/preferences/`。
 
 ### 首个超管与用户管理
 

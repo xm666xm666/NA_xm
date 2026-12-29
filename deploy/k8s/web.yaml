@@ -28,20 +28,31 @@ spec:
       labels:
         app.kubernetes.io/name: na-xm-web
     spec:
+      terminationGracePeriodSeconds: 300
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: migrate
           image: ghcr.io/replace-me/na-xm:container
+          imagePullPolicy: IfNotPresent
           command: ["alembic", "upgrade", "head"]
           envFrom:
             - configMapRef:
                 name: na-xm-config
             - secretRef:
                 name: na-xm-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
       containers:
         - name: web
           image: ghcr.io/replace-me/na-xm:container
@@ -74,12 +85,49 @@ spec:
               cpu: "2"
               memory: 2Gi
           volumeMounts:
+            - name: env
+              mountPath: /app/env
+            - name: config
+              mountPath: /app/config
             - name: excel
               mountPath: /app/excel
+            - name: log
+              mountPath: /app/log
       volumes:
+        - name: env
+          persistentVolumeClaim:
+            claimName: na-xm-env
+        - name: config
+          persistentVolumeClaim:
+            claimName: na-xm-config
         - name: excel
           persistentVolumeClaim:
             claimName: na-xm-excel
+        - name: log
+          persistentVolumeClaim:
+            claimName: na-xm-log
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: na-xm-env
+  namespace: na-xm
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: na-xm-config
+  namespace: na-xm
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -91,3 +139,14 @@ spec:
   resources:
     requests:
       storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: na-xm-log
+  namespace: na-xm
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
