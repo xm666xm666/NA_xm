@@ -692,5 +692,7 @@
     releaseActionLock,
     isActionLocked: () => actionLocks.size > 0,
   };
-  initActionMutex();
+  if (typeof document !== "undefined") {
+    initActionMutex();
+  }
 })(window);

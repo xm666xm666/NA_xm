@@ -213,7 +213,7 @@ class UpstreamVolcFormatTests(unittest.TestCase):
             mapping = load_real_tokens_by_deploy_id(path)
             self.assertEqual(
                 mapping["ep-20260302095255-vxrqq"],
-                "9ef24e14-8543-4ad8-bfff-a806f6017d85",
+                "EXAMPLE_UPSTREAM_TOKEN",
             )
 
     def test_match_merged_uat_when_only_dev_key(self):
@@ -286,7 +286,7 @@ class UpstreamVolcFormatTests(unittest.TestCase):
         self.assertLess(UPSTREAM_HEADERS.index("TPM"), UPSTREAM_HEADERS.index("RPM"))
         self.assertEqual(row["接入点名称"], "phivb-glm47")
         self.assertEqual(row["部署名"], "ep-20260424142638-zxct2")
-        self.assertEqual(row[COL_API_KEY], "apikey-demo")
+        self.assertEqual(row[COL_API_KEY], "EXAMPLE_UPSTREAM_TOKEN")
         self.assertEqual(row[COL_API_KEY_CATALOG], "")
         self.assertEqual(row["RPM"], 15000)
         self.assertEqual(row["TPM"], 1500000)

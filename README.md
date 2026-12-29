@@ -3531,3 +3531,16 @@ batch 与 agent 共用包名 `lib`。首页加载 LLM 预设会切到 agent。�
 - [x] **完整网站账户与 RBAC**（自适应登录 / 注册 / 恢复验证码重置；超管、管理员、用户三角色；权限申请顶部红点；超管用户管理；Argon2id、Redis 会话、CSRF、审计）
 - [x] **PostgreSQL 18 + Redis 8 容器化部署**（Docker / Podman Rocky Linux 8/9 兼容；Alembic；Kubernetes StatefulSet / Deployment / Ingress 模板）
 
+---
+
+## 质量与安全审计
+
+`container` 分支的回归与安全检查按以下方式执行，并在每次发布前保持通过：
+
+- Python 测试：`python -m pytest tests -q`（169 passed）、`python -m pytest agent/tests -q`（93 passed）、`python -m pytest batch/tests -q`（332 passed），合计 594 passed。
+- Python 语法与前端脚本检查：`python -m compileall -q app.py agent batch webapp na_logger.py pipeline_runner.py agent_jobs.py`、`node --check static/na-ui.js`。
+- Python 依赖：`python -m pip_audit -r requirements.txt` 为 0 个已知漏洞，`python -m pip check` 无损坏依赖。
+- 前端生产构建：`cd frontend/platform-dashboard && npm run build` 通过；`npm audit` 与 `npm audit --omit=dev` 均为 0 个漏洞。
+- 开发依赖安全：`vite` 固定为 `6.4.6`，`@vitejs/plugin-react` 使用支持 Vite 6 的版本，`frontend/platform-dashboard/.npmrc` 使用 `legacy-peer-deps=true` 兼容 Semi 插件固定的 Vite 5 声明。
+- 代码扫描：应用路径未发现 `shell=True`、`eval`、`exec`、`pickle` 或 `yaml.load`；Excel / 静态文件下载均限制在当前用户目录或 `send_from_directory` 安全路径内；前端用户内容使用 `escapeHtml` / `textContent` 转义；未发现高置信度硬编码密钥。
+

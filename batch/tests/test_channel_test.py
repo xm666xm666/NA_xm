@@ -18,7 +18,7 @@ from lib.channel_builder import (  # noqa: E402
     build_channel_payload,
     parse_data_line,
 )
-from lib.channel_test import format_test_failure_message, test_channel_models  # noqa: E402
+from lib.channel_test import format_test_failure_message, test_channel_models as _test_channel_models  # noqa: E402
 
 
 def test_failure_message_names_models():
@@ -38,7 +38,7 @@ def test_channel_models_reports_which_model_failed():
         {"success": True, "message": "", "time": 0.21, "model": "m1"},
         {"success": False, "message": "upstream 401", "time": 0.08, "model": "m2"},
     ]
-    result = test_channel_models(client, 12, ["m1", "m2"], name="demo-ch")
+    result = _test_channel_models(client, 12, ["m1", "m2"], name="demo-ch")
     assert result["success"] is False
     assert result["failed_models"] == ["m2"]
     assert "模型 m2: upstream 401" in result["message"]
@@ -50,7 +50,7 @@ def test_channel_models_reports_which_model_failed():
 def test_channel_models_all_ok():
     client = MagicMock()
     client.test_channel.return_value = {"success": True, "message": "", "time": 0.85, "model": "m1"}
-    result = test_channel_models(client, 7, ["m1"], name="ok-ch")
+    result = _test_channel_models(client, 7, ["m1"], name="ok-ch")
     assert result["success"] is True
     assert result["failed"] == []
     assert "0.85 秒" in result["message"]

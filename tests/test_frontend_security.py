@@ -83,6 +83,8 @@ const document = {
 };
 const context = {
   AbortController,
+  setTimeout,
+  clearTimeout,
   document,
   fetch(url, options) {
     requestSignal = options.signal;
@@ -97,7 +99,7 @@ vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
 (async () => {
   const pending = context.window.NAUi.downloadUrl("/files/test.xlsx", "test.xlsx", { trigger });
   const cancel = trigger.nextElementSibling;
-  if (!cancel || cancel.textContent !== "取消下载" || cancel.hidden !== false) {
+  if (!cancel || cancel.textContent !== "\u53d6\u6d88\u4e0b\u8f7d" || cancel.hidden !== false) {
     throw new Error("Cancel button was not shown next to the download button");
   }
   if (!trigger.disabled) throw new Error("Download button must be locked while downloading");
@@ -107,7 +109,7 @@ vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
   if (!requestSignal?.aborted) throw new Error("Fetch request was not aborted");
   if (!context.window.NAUi.isDownloadCancelled(cancelled)) throw new Error("Cancellation was not normalized");
   if (trigger.disabled) throw new Error("Download button was not restored");
-  if (!cancel.hidden || cancel.disabled || cancel.textContent !== "取消下载" || cancel.onclick !== null) {
+  if (!cancel.hidden || cancel.disabled || cancel.textContent !== "\u53d6\u6d88\u4e0b\u8f7d" || cancel.onclick !== null) {
     throw new Error("Cancel button was not reset");
   }
 })().catch((error) => { throw error; });
@@ -136,6 +138,8 @@ const trigger = {
 let requestSignal = null;
 const context = {
   AbortController,
+  setTimeout,
+  clearTimeout,
   document: {
     createElement() {
       return { dataset: {}, setAttribute() {} };
@@ -153,12 +157,12 @@ vm.createContext(context);
 vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
 (async () => {
   const operation = context.window.NAUi.beginCancellable(trigger, {
-    cancelLabel: "取消生成",
-    cancelMessage: "已取消生成总览",
+    cancelLabel: "\u53d6\u6d88\u751f\u6210",
+    cancelMessage: "\u5df2\u53d6\u6d88\u751f\u6210\u603b\u89c8",
   });
   const pending = operation.fetch("/api/overview/collect", { method: "POST" });
   const cancel = trigger.nextElementSibling;
-  if (!cancel || cancel.textContent !== "取消生成" || cancel.hidden !== false) {
+  if (!cancel || cancel.textContent !== "\u53d6\u6d88\u751f\u6210" || cancel.hidden !== false) {
     throw new Error("Generation cancel button was not shown");
   }
   cancel.onclick();
@@ -170,7 +174,7 @@ vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
   try { await pending; } catch (error) { cancelled = error; }
   if (!requestSignal?.aborted) throw new Error("Generation request was not aborted");
   if (!context.window.NAUi.isOperationCancelled(cancelled)) throw new Error("Cancellation was not normalized");
-  if (cancelled.message !== "已取消生成总览") throw new Error("Cancellation message was not preserved");
+  if (cancelled.message !== "\u5df2\u53d6\u6d88\u751f\u6210\u603b\u89c8") throw new Error("Cancellation message was not preserved");
   operation.finish();
   if (trigger.disabled) throw new Error("Generation button was not restored");
   if (!cancel.hidden || cancel.disabled || cancel.onclick !== null) throw new Error("Cancel button was not reset");
