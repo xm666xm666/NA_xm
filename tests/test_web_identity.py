@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 import json
 from pathlib import Path
@@ -30,6 +31,7 @@ from webapp.identity import (
     FEATURE_UPSTREAM_BILL,
     FEATURE_USER_ADMIN,
     FEATURE_WORKSPACE,
+    IDLE_TIMEOUT_SETTING_KEY,
     ROLE_ADMIN,
     ROLE_USER,
     User,
@@ -264,6 +266,48 @@ class WebsiteIdentityTests(unittest.TestCase):
         self.assertEqual(response.headers["Location"], "/login")
         self.assertEqual(self.client.get("/auth/me").status_code, 401)
         self.assertEqual(self.client.get("/").status_code, 302)
+
+    def test_admin_can_configure_idle_timeout(self) -> None:
+        self.assertEqual(self.identity.idle_timeout_minutes(), 60)
+        admin, error = self.identity.store.authenticate("admin", "test-password-2026")
+        self.assertIsNotNone(admin, error)
+        admin.must_change_password = False
+        self.identity.store.session().commit()
+        csrf = self._assume_user(admin)
+
+        response = self.client.post(
+            "/admin/users/idle-timeout",
+            data={"idle_timeout_minutes": "30", "csrf_token": csrf},
+            follow_redirects=False,
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.identity.idle_timeout_minutes(), 30)
+
+        invalid = self.client.post(
+            "/admin/users/idle-timeout",
+            data={"idle_timeout_minutes": "not-a-number", "csrf_token": csrf},
+        )
+        self.assertEqual(invalid.status_code, 400)
+
+    def test_idle_timeout_clears_inactive_session_and_zero_disables_it(self) -> None:
+        user = self.identity.store.create_user(
+            username="idle-user", email="idle@example.com", password="test-password-2026", role=ROLE_USER, email_verified=True
+        )
+        csrf = self._assume_user(user)
+        self.identity.store.set_site_setting(IDLE_TIMEOUT_SETTING_KEY, "1")
+        with self.client.session_transaction() as session:
+            session["last_activity"] = time.time() - 61
+
+        response = self.client.get("/auth/me")
+        self.assertEqual(response.status_code, 401)
+        with self.client.session_transaction() as session:
+            self.assertNotIn("user_id", session)
+
+        self.identity.store.set_site_setting(IDLE_TIMEOUT_SETTING_KEY, "0")
+        csrf = self._assume_user(user)
+        with self.client.session_transaction() as session:
+            session["last_activity"] = time.time() - 100000
+        self.assertEqual(self.client.get("/auth/me").status_code, 200)
 
     def test_registration_and_password_recovery_code_flow(self) -> None:
         self.assertEqual(self.client.get("/register").status_code, 200)

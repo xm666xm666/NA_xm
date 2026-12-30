@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from pathlib import Path
@@ -52,6 +53,11 @@ RECOVERY_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 RECOVERY_CODE_LENGTH = 12
 RECOVERY_CODE_MAX_FAILURES = 5
 RECOVERY_CODE_LOCK_MINUTES = 15
+
+IDLE_TIMEOUT_SETTING_KEY = "idle_timeout_minutes"
+DEFAULT_IDLE_TIMEOUT_MINUTES = 60
+MIN_IDLE_TIMEOUT_MINUTES = 0
+MAX_IDLE_TIMEOUT_MINUTES = 60 * 24 * 30
 
 FEATURE_WORKSPACE = "workspace"
 FEATURE_BATCH = "batch"
@@ -251,6 +257,16 @@ class StoredArtifact(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
 
 
+class SiteSetting(Base):
+    __tablename__ = "web_site_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC), nullable=False
+    )
+
+
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -287,6 +303,19 @@ class IdentityStore:
 
     def close(self, _exc: BaseException | None = None) -> None:
         self.sessions.remove()
+
+    def get_site_setting(self, key: str, default: str = "") -> str:
+        record = self.session().get(SiteSetting, key)
+        return str(record.value) if record else default
+
+    def set_site_setting(self, key: str, value: str) -> None:
+        db = self.session()
+        record = db.get(SiteSetting, key)
+        if record:
+            record.value = value
+        else:
+            db.add(SiteSetting(key=key, value=value))
+        db.commit()
 
     def verify_password(self, user: User, password: str) -> bool:
         try:
@@ -621,11 +650,39 @@ class IdentityManager:
         if not user or user.is_deleted or not user.is_active:
             session.clear()
             return
+        timeout_minutes = self.idle_timeout_minutes()
+        if timeout_minutes:
+            self.app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=timeout_minutes + 5)
+        else:
+            self.app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+        last_activity = session.get("last_activity")
+        now = time.time()
+        if timeout_minutes and isinstance(last_activity, (int, float)) and last_activity > 0:
+            if now - last_activity > timeout_minutes * 60:
+                g.current_user = user
+                self.store.audit(
+                    "auth.idle_timeout",
+                    resource=f"user:{user.id}",
+                    outcome="expired",
+                    detail={"timeout_minutes": timeout_minutes},
+                )
+                session.clear()
+                g.current_user = None
+                return
+        session["last_activity"] = now
         g.current_user = user
         session.setdefault("csrf_token", secrets.token_urlsafe(32))
 
     def current_user(self) -> User | None:
         return getattr(g, "current_user", None)
+
+    def idle_timeout_minutes(self) -> int:
+        raw = self.store.get_site_setting(IDLE_TIMEOUT_SETTING_KEY, str(DEFAULT_IDLE_TIMEOUT_MINUTES)).strip()
+        try:
+            minutes = int(raw)
+        except (TypeError, ValueError):
+            return DEFAULT_IDLE_TIMEOUT_MINUTES
+        return max(MIN_IDLE_TIMEOUT_MINUTES, min(MAX_IDLE_TIMEOUT_MINUTES, minutes))
 
     def has_feature(self, feature: str, user: User | None = None) -> bool:
         principal = user or self.current_user()
@@ -742,6 +799,7 @@ class IdentityManager:
                         session.clear()
                         session["user_id"] = user.id
                         session["csrf_token"] = secrets.token_urlsafe(32)
+                        session["last_activity"] = time.time()
                         session.permanent = True
                         self.store.audit("auth.login", resource=f"user:{user.id}")
                         return redirect(next_url)
@@ -1014,9 +1072,31 @@ class IdentityManager:
                 request_users=request_users,
                 request_feature_map=request_feature_map,
                 feature_labels={key: label for key, label, _description in FEATURE_OPTIONS},
+                idle_timeout_minutes=self.idle_timeout_minutes(),
                 csrf_token=self.csrf_token(),
                 current_user=self.current_user(),
             )
+
+        @bp.post("/admin/users/idle-timeout")
+        def admin_idle_timeout():
+            blocked = self.page_guard(FEATURE_USER_ADMIN)
+            if blocked:
+                return blocked
+            if not self._verify_form_csrf():
+                abort(400)
+            try:
+                minutes = int(request.form.get("idle_timeout_minutes", ""))
+            except (TypeError, ValueError):
+                abort(400, "超时时间必须是整数")
+            if minutes < MIN_IDLE_TIMEOUT_MINUTES or minutes > MAX_IDLE_TIMEOUT_MINUTES:
+                abort(400, "超时时间超出允许范围")
+            self.store.set_site_setting(IDLE_TIMEOUT_SETTING_KEY, str(minutes))
+            self.store.audit(
+                "site.idle_timeout_updated",
+                resource="site:idle_timeout",
+                detail={"timeout_minutes": minutes},
+            )
+            return redirect(url_for("identity.admin_users", _anchor="idle-timeout"))
 
         @bp.post("/admin/users/<int:user_id>/permissions")
         def admin_user_permissions(user_id: int):

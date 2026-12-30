@@ -36,6 +36,20 @@
         </details>
       </section>
 
+      <section class="admin-create" id="idle-timeout" aria-labelledby="idle-timeout-title">
+        <details class="admin-create-box">
+          <summary id="idle-timeout-title">会话空闲超时</summary>
+          <form method="post" action="/admin/users/idle-timeout" class="admin-create-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="admin-create-grid">
+              <label>无操作超时时间（分钟） <input type="number" name="idle_timeout_minutes" value="{{ idle_timeout_minutes }}" min="0" max="43200" step="1" required></label>
+            </div>
+            <p class="admin-cell-note">默认 60 分钟；设置为 0 表示不自动踢出。修改后立即对所有用户生效。</p>
+            <button class="admin-button admin-button-primary" type="submit">保存设置</button>
+          </form>
+        </details>
+      </section>
+
       <section class="admin-inbox" id="permission-requests" aria-labelledby="permission-requests-title">
         <header class="admin-inbox-head">
           <div><h2 id="permission-requests-title">权限申请</h2><p>用户选择需要的功能后会在这里通知超管。</p></div>
