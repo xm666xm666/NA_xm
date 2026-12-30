@@ -539,12 +539,16 @@ class IdentityManager:
         secret = os.getenv("APP_SECRET_KEY")
         if production and not secret:
             raise RuntimeError("生产环境必须配置 APP_SECRET_KEY")
+        cookie_secure = production
+        cookie_secure_env = os.getenv("SESSION_COOKIE_SECURE")
+        if cookie_secure_env is not None:
+            cookie_secure = cookie_secure_env.strip().lower() in {"1", "true", "yes", "on"}
         app.config.update(
             SECRET_KEY=secret or secrets.token_urlsafe(48),
             SESSION_COOKIE_NAME="na_web_session",
             SESSION_COOKIE_HTTPONLY=True,
             SESSION_COOKIE_SAMESITE="Lax",
-            SESSION_COOKIE_SECURE=production,
+            SESSION_COOKIE_SECURE=cookie_secure,
             PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
         )
         self._configure_server_sessions(production, root_dir)

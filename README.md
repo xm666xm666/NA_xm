@@ -320,7 +320,7 @@ docker compose up -d --build
 docker compose logs -f web
 ```
 
-Podman 环境可将 `docker compose` 两行替换为 `podman compose up -d --build`、`podman compose logs -f web`；rootless 模式若未把宿主 UID 映射为容器 UID `10001`，可执行 `podman unshare chown -R 10001:10001 env` 或按实际映射调整属主。构建前可先执行 `docker compose -f compose.yaml config --quiet` 校验 Compose 展开结果。服务就绪后访问 `http://服务器地址:20033/`；请由反向代理统一终止 TLS。数据库迁移由 Web 容器启动时执行。生产环境禁止使用 `docker compose down -v` / `podman compose down -v`，否则会删除 PostgreSQL 与 Redis 持久卷。
+Podman 环境可将 `docker compose` 两行替换为 `podman compose up -d --build`、`podman compose logs -f web`；rootless 模式若未把宿主 UID 映射为容器 UID `10001`，可执行 `podman unshare chown -R 10001:10001 env` 或按实际映射调整属主。构建前可先执行 `docker compose -f compose.yaml config --quiet` 校验 Compose 展开结果。服务就绪后访问 `http://服务器地址:20033/`；请由反向代理统一终止 TLS。若直接通过 HTTP 访问，请在 `.env` 中设置 `SESSION_COOKIE_SECURE=false`；使用反向代理 HTTPS 后应改回 `true`。数据库迁移由 Web 容器启动时执行。生产环境禁止使用 `docker compose down -v` / `podman compose down -v`，否则会删除 PostgreSQL 与 Redis 持久卷。
 
 ### Kubernetes
 
