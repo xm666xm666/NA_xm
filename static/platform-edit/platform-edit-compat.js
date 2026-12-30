@@ -16,6 +16,32 @@
     handleAuthExpired();
     return;
   }
+  let editorReadyNotified = false;
+  let editorLoadingSeen = false;
+  const notifyEditorReady = () => {
+    if (editorReadyNotified) return;
+    editorReadyNotified = true;
+    window.parent?.postMessage({ type: "na-platform-edit-ready" }, window.location.origin);
+  };
+  const checkEditorReady = () => {
+    if (editorReadyNotified) return;
+    const root = document.getElementById("root");
+    if (!root) return;
+    const loading = root.querySelector(".platform-edit-loading");
+    const error = root.querySelector(".platform-edit-error");
+    if (loading) editorLoadingSeen = true;
+    if (error || (editorLoadingSeen && !loading)) notifyEditorReady();
+  };
+  const editorReadyObserver = new MutationObserver(checkEditorReady);
+  const startEditorReadyObserver = () => {
+    if (!document.body) {
+      requestAnimationFrame(startEditorReadyObserver);
+      return;
+    }
+    editorReadyObserver.observe(document.body, { childList: true, subtree: true });
+    checkEditorReady();
+  };
+  startEditorReadyObserver();
   let tokenQuotaLegacy = kind === "tokens";
   let observer;
   if (kind !== "tokens" || !env) {
