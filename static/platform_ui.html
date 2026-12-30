@@ -563,9 +563,23 @@
     .platform-upstream-frame {
       width: min(600px, 100vw); height: 100dvh; border: 0; background: #fff; box-shadow: -20px 0 55px rgba(15, 23, 42, .28);
     }
+    .platform-upstream-loader {
+      position: absolute; right: 0; top: 0; width: min(600px, 100vw); height: 100dvh; z-index: 2;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem;
+      background: var(--na-panel-solid, #101827); color: var(--na-text-muted); pointer-events: none;
+    }
+    .platform-upstream-loader[hidden] { display: none !important; }
+    .platform-upstream-loader .na-spinner {
+      display: block; width: 46px; height: 46px; border-width: 3px;
+      border-color: rgba(34, 211, 238, .22); border-top-color: var(--na-accent);
+      animation: naSpin .8s linear infinite;
+    }
+    .platform-upstream-loader span { font: 600 .9rem/1 inherit; letter-spacing: .04em; animation: upstreamLoaderPulse 1.4s ease-in-out infinite; }
+    @keyframes upstreamLoaderPulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
     @media (max-width: 700px) {
       .platform-upstream-backdrop { justify-content: stretch; }
       .platform-upstream-frame { width: 100%; }
+      .platform-upstream-loader { width: 100%; }
     }  </style>
   <link rel="stylesheet" href="/static/na-ui-refresh.css?v=ui-refresh-1" />
 </head>
@@ -637,6 +651,10 @@
   </div>
 
   <div class="platform-upstream-backdrop" id="upstreamEditorBackdrop" hidden>
+    <div class="platform-upstream-loader" id="upstreamEditorLoader" role="status" aria-live="polite" hidden>
+      <span class="na-spinner" aria-hidden="true"></span>
+      <span>正在加载编辑器…</span>
+    </div>
     <iframe id="upstreamEditorFrame" class="platform-upstream-frame" title="上游编辑界面" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
   </div>
 
@@ -1775,6 +1793,7 @@
         const id = Number(record.id);
         if (!Number.isInteger(id) || id <= 0) { NAUi.toast("该记录没有有效 ID，无法编辑", "warn"); return; }
         state.editingId = id; state.editingRecord = null;
+        $("upstreamEditorLoader").hidden = false;
         $("upstreamEditorFrame").src = `/static/platform-edit/platform-edit.html?kind=${encodeURIComponent(state.kind)}&id=${id}&env=${encodeURIComponent(state.env)}&v=${Date.now()}`;
         $("upstreamEditorBackdrop").hidden = false;
       }
@@ -1792,6 +1811,7 @@
       function closeEditor() { $("editorBackdrop").hidden = true; state.editingId = null; state.editingRecord = null; }
       function closeUpstreamEditor({ reload = false } = {}) {
         $("upstreamEditorBackdrop").hidden = true;
+        $("upstreamEditorLoader").hidden = true;
         $("upstreamEditorFrame").src = "";
         state.editingId = null;
         state.editingRecord = null;
@@ -2123,6 +2143,7 @@
       $("saveEdit").addEventListener("click", saveEditor);
       $("editorBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeEditor(); });
       $("upstreamEditorBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeUpstreamEditor(); });
+      $("upstreamEditorFrame").addEventListener("load", () => { $("upstreamEditorLoader").hidden = true; });
       document.addEventListener("keydown", (event) => {
         if (event.key !== "Escape") return;
         if (!$("editorBackdrop").hidden) closeEditor();
