@@ -1790,6 +1790,13 @@
         return result;
       }
       function closeEditor() { $("editorBackdrop").hidden = true; state.editingId = null; state.editingRecord = null; }
+      function closeUpstreamEditor({ reload = false } = {}) {
+        $("upstreamEditorBackdrop").hidden = true;
+        $("upstreamEditorFrame").src = "";
+        state.editingId = null;
+        state.editingRecord = null;
+        if (reload) loadRows({ force: true });
+      }
       async function saveEditor() {
         const id = state.editingId;
         if (!id) return;
@@ -2115,7 +2122,12 @@
       $("cancelEdit").addEventListener("click", closeEditor);
       $("saveEdit").addEventListener("click", saveEditor);
       $("editorBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeEditor(); });
-      document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !$("editorBackdrop").hidden) closeEditor(); });
+      $("upstreamEditorBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeUpstreamEditor(); });
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        if (!$("editorBackdrop").hidden) closeEditor();
+        else if (!$("upstreamEditorBackdrop").hidden) closeUpstreamEditor();
+      });
       window.addEventListener("message", (event) => {
         if (event.origin !== location.origin) return;
         if (event.data?.type === "na-platform-edit-result") {
@@ -2124,18 +2136,12 @@
           return;
         }
         if (event.data?.type === "na-platform-edit-auth-expired") {
-          $("upstreamEditorBackdrop").hidden = true;
-          $("upstreamEditorFrame").src = "";
-          state.editingId = null;
-          state.editingRecord = null;
+          closeUpstreamEditor();
           NAUi.toast(event.data.message || "登录状态已失效，请重新登录后再编辑", "err");
           return;
         }
         if (event.data?.type !== "na-platform-edit-close") return;
-        $("upstreamEditorBackdrop").hidden = true;
-        $("upstreamEditorFrame").src = "";
-        state.editingId = null; state.editingRecord = null;
-        if (event.data.changed) loadRows({ force: true });
+        closeUpstreamEditor({ reload: !!event.data.changed });
       });
       init();
     })();
