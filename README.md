@@ -341,7 +341,7 @@ kubectl apply -f deploy/k8s/ingress.yaml
 
 Web Pod 的 initContainer 会执行 `alembic upgrade head`，因此只有数据库可用后应用才会启动；ConfigMap 已设置 `RUN_MIGRATIONS=false`，避免主容器再次执行迁移。首次部署若需预置共享站点，可在 Web Pod 就绪后用 `kubectl cp env/sites.json <pod>:/app/env/sites.json` 导入，或由超管在页面创建。生产集群请额外配置 PostgreSQL 备份、镜像仓库拉取凭据、TLS 证书和资源配额；示例 PVC 并不等同于备份策略。
 
-仓库根目录的 `.github/workflows/container-ci.yml` 会在 `container` 分支推送和 Pull Request 时于 Ubuntu Runner 上执行 Linux 镜像构建、Compose 配置校验与 `kubectl kustomize` 校验；它只做验证、不自动推送镜像，正式发布仍需把构建产物推送到你的镜像仓库。
+当前 `container` 分支不通过 GitHub Actions 自动构建；Linux 镜像构建请在本地或服务器使用 `Dockerfile` 与 `compose.yaml` 完成，发布前自行校验 `docker compose -f compose.yaml config --quiet`、`kubectl kustomize deploy/k8s` 等配置。
 
 ---
 
