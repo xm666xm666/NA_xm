@@ -7975,7 +7975,7 @@ def _run_serve(argv: list[str]) -> int:
 
     parser = argparse.ArgumentParser(description="启动 NA 自动配置 Web 服务")
     parser.add_argument("--host", default="0.0.0.0", help="监听地址（默认 0.0.0.0）")
-    parser.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
+    parser.add_argument("--port", type=int, default=20033, help="监听端口（默认 20033）")
     parser.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
     args = parser.parse_args(argv)
 
@@ -8041,7 +8041,7 @@ def main(argv: list[str] | None = None):
 
     serve_parser = subparsers.add_parser("serve", help="启动 Web 服务")
     serve_parser.add_argument("--host", default="0.0.0.0")
-    serve_parser.add_argument("--port", type=int, default=8765)
+    serve_parser.add_argument("--port", type=int, default=20033)
     serve_parser.add_argument("--no-browser", action="store_true")
 
     subparsers.add_parser("extract", help="渠道智能提取（CLI，参数见 agent/main.py -h）", add_help=False)

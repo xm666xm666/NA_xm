@@ -51,7 +51,7 @@ if errorlevel 1 (
 )
 
 echo [INFO] Starting server...
-echo [INFO] Open: http://127.0.0.1:8765/
+echo [INFO] Open: http://127.0.0.1:20033/
 echo [INFO] Press Ctrl+C to stop
 echo.
 

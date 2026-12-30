@@ -27,7 +27,7 @@
 
 # NA 自动配置工具
 
-面向 [New API](https://github.com/Calcium-Ion/new-api)（NA）的一体化配置工具。**单页 Web 应用**，顶栏十一个入口（**无序号**）：工作台、智能提取、批量配置、NA信息、数据汇总、上游创建、上游信息、上游账单、一表总览、表格预览、智能体。打开即落地 **工作台**（`#workspace`），默认端口 `8765`。
+面向 [New API](https://github.com/Calcium-Ion/new-api)（NA）的一体化配置工具。**单页 Web 应用**，顶栏十一个入口（**无序号**）：工作台、智能提取、批量配置、NA信息、数据汇总、上游创建、上游信息、上游账单、一表总览、表格预览、智能体。打开即落地 **工作台**（`#workspace`），默认端口 `20033`。
 
 源码仓库：[github.com/xm666xm666/NA_xm](https://github.com/xm666xm666/NA_xm)（公开，默认分支：`master`）。
 
@@ -271,13 +271,13 @@ chmod +x run.sh
 ./run.sh
 ```
 
-启动后访问：**[http://127.0.0.1:8765/](http://127.0.0.1:8765/)**
+启动后访问：**[http://127.0.0.1:20033/](http://127.0.0.1:20033/)**
 
 脚本会自动创建 `.venv`、安装依赖并启动服务。`run.bat` 使用纯 ASCII 输出，避免中文编码导致闪退。
 
 启动成功后终端会打印：
 
-- 服务地址（如 `http://0.0.0.0:8765/`）
+- 服务地址（如 `http://0.0.0.0:20033/`）
 - **本次启动日志**路径：`log/na_YYYYMMDD_HHMMSS_serve_pidXXXX.txt`（详见 [启动日志（审查）](#启动日志审查)）
 
 ### 手动启动
@@ -291,7 +291,7 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
-python app.py                  # 默认 0.0.0.0:8765，自动打开浏览器
+python app.py                  # 默认 0.0.0.0:20033，自动打开浏览器
 python app.py --port 9000      # 自定义端口
 python app.py --no-browser     # 不自动打开浏览器
 ```
@@ -320,7 +320,7 @@ docker compose up -d --build
 docker compose logs -f web
 ```
 
-Podman 环境可将 `docker compose` 两行替换为 `podman compose up -d --build`、`podman compose logs -f web`；rootless 模式若未把宿主 UID 映射为容器 UID `10001`，可执行 `podman unshare chown -R 10001:10001 env` 或按实际映射调整属主。构建前可先执行 `docker compose -f compose.yaml config --quiet` 校验 Compose 展开结果。服务就绪后访问 `http://服务器地址:8000/`；请由反向代理统一终止 TLS。数据库迁移由 Web 容器启动时执行。生产环境禁止使用 `docker compose down -v` / `podman compose down -v`，否则会删除 PostgreSQL 与 Redis 持久卷。
+Podman 环境可将 `docker compose` 两行替换为 `podman compose up -d --build`、`podman compose logs -f web`；rootless 模式若未把宿主 UID 映射为容器 UID `10001`，可执行 `podman unshare chown -R 10001:10001 env` 或按实际映射调整属主。构建前可先执行 `docker compose -f compose.yaml config --quiet` 校验 Compose 展开结果。服务就绪后访问 `http://服务器地址:20033/`；请由反向代理统一终止 TLS。数据库迁移由 Web 容器启动时执行。生产环境禁止使用 `docker compose down -v` / `podman compose down -v`，否则会删除 PostgreSQL 与 Redis 持久卷。
 
 ### Kubernetes
 
@@ -421,7 +421,7 @@ Web Pod 的 initContainer 会执行 `alembic upgrade head`，因此只有数据�
 | **智能体** | 异步任务、计划画布、提取门禁、取消/重试、连接与站点对齐 | `static/agent_ui.html`（iframe `?embed=1`）；hash `#pipeline` |
 
 
-十一个顶栏入口共用同一后端 `app.py`（端口 `8765`），无需启动多个服务。顶栏文案为模块显示名、**不带序号**。顺序：工作台 → 智能提取 → 批量配置 → **NA信息** → 数据汇总 → **上游创建** → 上游信息 → **上游账单** → 一表总览 → 表格预览 → 智能体。Tab 与主题按钮之间有一句 5–10 字短句，**每次刷新随机更换**（窗口较窄时隐藏）。内部 hash 兼容旧名（`#extract` / `#write` / `#inventory` / `#hygiene` 等）。
+十一个顶栏入口共用同一后端 `app.py`（端口 `20033`），无需启动多个服务。顶栏文案为模块显示名、**不带序号**。顺序：工作台 → 智能提取 → 批量配置 → **NA信息** → 数据汇总 → **上游创建** → 上游信息 → **上游账单** → 一表总览 → 表格预览 → 智能体。Tab 与主题按钮之间有一句 5–10 字短句，**每次刷新随机更换**（窗口较窄时隐藏）。内部 hash 兼容旧名（`#extract` / `#write` / `#inventory` / `#hygiene` 等）。
 
 各功能页内容容器与 **上游创建** 使用同一套响应式宽度规则：不再限制为固定 `1240px`，内容区占满可用宽度，左右留白通过 `clamp()` 随浏览器宽度动态调整；宽屏可展示更多表格列，窄屏保留安全边距，表格自身仍可横向滚动。上游创建的项目、模型和接入点操作按钮保持单行排列，避免操作列被压缩后逐按钮换行、异常撑高表格行。项目表的「项目名称」列随视口自适应并限制最大宽度，超长名称省略显示、悬浮可查看全文；「显示名称 / 项目方」列保留独立的自适应宽度，两列均不会挤占或压缩对方，备注列使用剩余空间。接入点表同样限制首列宽度，为「部署 ID」「模型服务」保留独立的自适应空间，描述使用剩余宽度；「停止」与「停止中」使用红色危险操作样式。
 
@@ -2361,7 +2361,7 @@ Web：网关连接可先填一次；确认渠道行时再看认证器填**当前
 `POST /api/agent/run`：内部创建任务并等待终态；默认 `require_confirm=false`（适合 CI）。响应额外包含 `job_id`。
 
 ```bash
-curl -X POST http://127.0.0.1:8765/api/agent/run \
+curl -X POST http://127.0.0.1:20033/api/agent/run \
   -H "Content-Type: application/json" \
   -d '{
     "goal": "提取并写入 uat，再汇总三站",
@@ -3236,7 +3236,7 @@ python app.py token-batch -c batch/config.json -f tokens.tsv
 ## 注意事项
 
 1. **秘钥安全**：勿提交 `config.json`、密码、`batch/data/`
-2. **单端口**：十一个顶栏入口共用 `8765`，同进程
+2. **单端口**：十一个顶栏入口共用 `20033`，同进程
 3. **LLM**：**渠道**模式仅勾选时调用；**令牌**模式从不调用；智能体仅在执行提取或启用 LLM 规划时需要 LLM，独立巡检、上游采集等规则任务可完全关闭 LLM
 4. **填入批量配置**：渠道提取结果会**替换**渠道文本框；令牌提取结果会**替换**令牌文本框（均非追加）。「填入更新原配置」同样替换渠道框，但走更新区，不要点「开始批量创建」
 5. **数据汇总 / Excel**：所有导出都写入当前用户 Excel 目录（登录后为 `excel/users/<当前用户ID>/excel/`）。采集 / 导出过程**不会**自动下载，须点「下载 Excel」获取完整文件。每次「一键采集」（含/不含密钥）**新建** `ai网关令牌及渠道列表_时间戳.xlsx`，不覆盖历史；同一次多站写入同一新文件。**只有「继续补全缺失项」**更新最新一份网关汇总（不含总览文件）。写入 `ai网关令牌及渠道列表_一表总览_时间戳.xlsx`；智能分析另写 `智能分析表格_时间戳.xlsx`，不覆盖总览。全部失败不落盘。打开汇总页**不会**自动创建空模板

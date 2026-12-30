@@ -17,7 +17,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "${WEB_PORT:-8000}:8000"
+      - "${WEB_PORT:-20033}:8000"
     volumes:
       - ./env:/app/env:Z
       - na_cache:/app/.cache
