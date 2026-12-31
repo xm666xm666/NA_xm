@@ -2,6 +2,10 @@ body.na-legacy-token-quota .semi-form-field[data-na-legacy-unlimited] .semi-swit
   transform: scaleX(-1);
 }
 
+.platform-edit-state.platform-edit-loading {
+  display: none !important;
+}
+
 .na-channel-endpoint-field {
   display: flex;
   flex-direction: column;
